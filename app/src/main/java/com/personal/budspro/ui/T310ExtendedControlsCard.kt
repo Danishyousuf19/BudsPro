@@ -1,6 +1,7 @@
 package com.personal.budspro.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -9,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,13 +25,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.TouchApp
@@ -55,11 +56,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.personal.budspro.service.BudsExtendedState
-import com.personal.budspro.service.EarbudGestureConfig
 import com.personal.budspro.service.EarbudRfcommController
 import com.personal.budspro.service.EqualizerPreset
 import com.personal.budspro.service.TouchGestureAction
@@ -76,6 +77,16 @@ private data class ActiveGesturePickerTarget(
     val isHold: Boolean,
     val currentAction: TouchGestureAction
 )
+
+private fun EqualizerPreset.icon(): ImageVector = when (this) {
+    EqualizerPreset.RECOMMENDED -> Icons.Rounded.AutoAwesome
+    else -> when (label.trim().lowercase()) {
+        "clear vocals" -> Icons.Rounded.Mic
+        "nature balance" -> Icons.Rounded.Balance
+        "clear bass" -> Icons.Rounded.Speaker
+        else -> Icons.Rounded.GraphicEq
+    }
+}
 
 @Composable
 fun T310ExtendedControlsCard(
@@ -256,8 +267,10 @@ fun T310ExtendedControlsCard(
                 }
             }
 
-            // CARD 4: EQUALIZER STUDIO CARD
+            // CARD 4: EQUALIZER STUDIO CARD (2x2 Grid)
             if (extState.supportsEq) {
+                val presetRows = EqualizerPreset.entries.chunked(2)
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,42 +319,35 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // Preset Chips Container
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        // 2x2 Tactile Mode Grid
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            EqualizerPreset.entries.forEach { preset ->
-                                val selected = extState.eqPreset == preset.id
-                                val chipShape = RoundedCornerShape(14.dp)
-                                val bgFill = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell
-                                val borderCol = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter
-                                val textCol = if (selected) {
-                                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                } else {
-                                    tokens.textSecondary
-                                }
-
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .clip(chipShape)
-                                        .background(bgFill)
-                                        .border(1.dp, borderCol, chipShape)
-                                        .spatialGlassClickable(enabled = canModify) {
-                                            EarbudRfcommController.setEqPreset(context, normalizedAddr, preset)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                            presetRows.forEach { rowPresets ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = preset.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                        color = textCol
-                                    )
+                                    rowPresets.forEach { preset ->
+                                        EqualizerModeTile(
+                                            preset = preset,
+                                            selected = extState.eqPreset == preset.id,
+                                            enabled = canModify,
+                                            tokens = tokens,
+                                            onClick = {
+                                                EarbudRfcommController.setEqPreset(
+                                                    context,
+                                                    normalizedAddr,
+                                                    preset
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (rowPresets.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -571,6 +577,80 @@ fun T310ExtendedControlsCard(
                 activePickerTarget = null
             },
             onDismiss = { activePickerTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun EqualizerModeTile(
+    preset: EqualizerPreset,
+    selected: Boolean,
+    enabled: Boolean,
+    tokens: SpatialGlassTokens,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tileShape = RoundedCornerShape(16.dp)
+    val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell,
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_tile_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_tile_border"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) accentColor else tokens.textSecondary,
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_tile_icon"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_tile_text"
+    )
+    val iconWellColor by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "eq_tile_icon_well"
+    )
+
+    Row(
+        modifier = modifier
+            .clip(tileShape)
+            .background(containerColor)
+            .border(1.dp, borderColor, tileShape)
+            .spatialGlassClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconWellColor)
+        ) {
+            Icon(
+                imageVector = preset.icon(),
+                contentDescription = preset.label,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        Text(
+            text = preset.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
