@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.SpatialTracking
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -219,7 +220,7 @@ fun T310ExtendedControlsCard(
                             StudioFeatureTile(
                                 title = "Wind Noise Reduction",
                                 subtitle = "Suppresses outdoor wind rush",
-                                icon = Icons.Rounded.SurroundSound,
+                                icon = Icons.Rounded.Air,
                                 checked = extState.windNoiseReductionEnabled,
                                 enabled = canModify,
                                 tokens = tokens,
@@ -439,7 +440,7 @@ fun T310ExtendedControlsCard(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .graphicsLayer {
-                                            rotationZ = -12f
+                                            rotationZ = 12f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -484,7 +485,7 @@ fun T310ExtendedControlsCard(
                                         .size(18.dp)
                                         .graphicsLayer {
                                             scaleX = -1f
-                                            rotationZ = 12f
+                                            rotationZ = -12f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
