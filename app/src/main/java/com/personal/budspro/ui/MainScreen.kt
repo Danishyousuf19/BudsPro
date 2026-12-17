@@ -22,9 +22,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -146,6 +144,7 @@ fun MainScreen() {
     var batteryOptIgnored by remember { mutableStateOf(checkBatteryOptimizationIgnored(context)) }
 
     var showDevicePicker by remember { mutableStateOf(false) }
+    var showPopupAppearanceDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var pairedDevices by remember { mutableStateOf<List<PairedDeviceItem>>(emptyList()) }
 
@@ -353,7 +352,7 @@ fun MainScreen() {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. TOP APP HEADER (Wordmark + Ready Pill on Left, Dark/Light Toggle on Right)
+                // 1. TOP APP HEADER (Wordmark + Ready Pill on Left, Global Controls + Dark/Light Toggle on Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -401,26 +400,77 @@ fun MainScreen() {
                         }
                     }
 
-                    // Top-right Dark / Light Mode Frosted Glass Button
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .spatialGlassElevatedPill(
-                                tokens = tokens,
-                                shape = CircleShape,
-                                cornerRadiusForSpecular = 18.dp
-                            )
-                            .spatialGlassClickable {
-                                darkOverride = !isDark
-                            }
+                    // Top-right Controls: Target Devices + Popup Appearance + Dark / Light Mode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
-                            tint = tokens.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .spatialGlassElevatedPill(
+                                    tokens = tokens,
+                                    shape = CircleShape,
+                                    cornerRadiusForSpecular = 18.dp
+                                )
+                                .spatialGlassClickable {
+                                    openDevicePicker()
+                                }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bluetooth,
+                                contentDescription = "Target Devices",
+                                tint = if (!config.selectedDeviceAddress.isNullOrBlank()) {
+                                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                } else {
+                                    tokens.textPrimary
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .spatialGlassElevatedPill(
+                                    tokens = tokens,
+                                    shape = CircleShape,
+                                    cornerRadiusForSpecular = 18.dp
+                                )
+                                .spatialGlassClickable {
+                                    showPopupAppearanceDialog = true
+                                }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "Popup Appearance",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .spatialGlassElevatedPill(
+                                    tokens = tokens,
+                                    shape = CircleShape,
+                                    cornerRadiusForSpecular = 18.dp
+                                )
+                                .spatialGlassClickable {
+                                    darkOverride = !isDark
+                                }
+                        ) {
+                            Icon(
+                                imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -596,157 +646,449 @@ fun MainScreen() {
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 6. TARGET EARBUDS CARD (Compact device selection)
+                // 5. FIND MY EARBUDS ACTION CARD
+                val canFind = activeDeviceTelemetry.isConnected
+                val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(16.dp)
+                        .padding(18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.glassRecessedWell)
-                                .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bluetooth,
-                                contentDescription = null,
-                                tint = if (!config.selectedDeviceAddress.isNullOrBlank()) {
-                                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                } else {
-                                    tokens.textPrimary
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Target Earbuds",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = config.selectedDeviceName ?: "Any Bluetooth Audio Device",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (!config.selectedDeviceAddress.isNullOrBlank()) {
-                            val anyShape = RoundedCornerShape(12.dp)
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .clip(anyShape)
-                                    .background(tokens.glassRecessedWell)
-                                    .border(1.dp, tokens.glassBorderOuter, anyShape)
-                                    .spatialGlassClickable {
-                                        repo.saveSelectedDevice(null, null)
-                                        config = repo.load()
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (anyRinging) tokens.dangerGlassFill else tokens.glassRecessedWell)
+                                    .border(
+                                        1.dp,
+                                        if (anyRinging) tokens.dangerGlassBorder else tokens.glassBorderOuter,
+                                        CircleShape
+                                    )
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column {
                                 Text(
-                                    text = "Any",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Find My $activeDeviceNoun",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = tokens.textSecondary
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = if (anyRinging) "Ringing locator chirp..." else "Plays locator sound through $activeDeviceNoun",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        val changeShape = RoundedCornerShape(12.dp)
+                        val actionShape = RoundedCornerShape(14.dp)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = changeShape,
-                                    cornerRadiusForSpecular = 12.dp
+                                .graphicsLayer { alpha = if (canFind || anyRinging) 1f else 0.5f }
+                                .clip(actionShape)
+                                .background(if (anyRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill)
+                                .border(
+                                    1.dp,
+                                    if (anyRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder,
+                                    actionShape
                                 )
-                                .spatialGlassClickable {
-                                    openDevicePicker()
+                                .spatialGlassClickable(enabled = canFind || anyRinging) {
+                                    findTargetAddress = activeDeviceTelemetry.address.ifBlank {
+                                        connectedDevices.firstOrNull {
+                                            it.address.equals(config.selectedDeviceAddress, ignoreCase = true)
+                                        }?.address ?: connectedDevices.firstOrNull()?.address.orEmpty()
+                                    }
+                                    showFindBudsDialog = true
                                 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                text = "Change",
+                                text = if (anyRinging) "Stop" else "Find",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                             )
                         }
                     }
                 }
 
-                // 7. POPUP APPEARANCE STUDIO CARD
+                // 6. PERMISSIONS NEEDED CARD (ONLY SHOWN IF PERMISSIONS NEEDED)
+                if (!allGranted) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
+                            .padding(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = tokens.warningAmber,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Permissions Needed • Tap to Enable",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary
+                                )
+                            }
+
+                            if (!bluetoothGranted) {
+                                PermissionActionRow(
+                                    title = "Bluetooth Connect",
+                                    subtitle = "Detect when your earbuds connect",
+                                    buttonLabel = "Grant",
+                                    tokens = tokens,
+                                    onClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                        }
+                                    }
+                                )
+                            }
+
+                            if (!overlayGranted) {
+                                PermissionActionRow(
+                                    title = "Display Over Other Apps",
+                                    subtitle = "Show the glass popup on any screen",
+                                    buttonLabel = "Allow",
+                                    tokens = tokens,
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                        settingsLauncher.launch(intent)
+                                    }
+                                )
+                            }
+
+                            if (!batteryOptIgnored) {
+                                PermissionActionRow(
+                                    title = "Unrestricted Background Access",
+                                    subtitle = "Allow background wake-ups so the popup appears reliably",
+                                    buttonLabel = "Allow",
+                                    tokens = tokens,
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                        settingsLauncher.launch(intent)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // IN-APP FROSTED GLASS DIALOG: TARGET DEVICES / SELECT PAIRED DEVICES (Blurred Backdrop + Deeper Modal Card)
+    if (showDevicePicker) {
+        Dialog(
+            onDismissRequest = { showDevicePicker = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // Blurred + frosted scrim backdrop (blocks accidental interaction with dashboard)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .optionalBackdropBlur(16.dp)
+                        .background(tokens.modalScrimColor)
+                        .spatialGlassClickable { showDevicePicker = false }
+                )
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
+                        .padding(horizontal = 20.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
+                        .padding(22.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Select Paired Devices",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = config.selectedDeviceName ?: "Any Bluetooth Audio Device",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (!config.selectedDeviceAddress.isNullOrBlank()) {
+                                val anyShape = RoundedCornerShape(12.dp)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(11.dp))
+                                        .clip(anyShape)
                                         .background(tokens.glassRecessedWell)
-                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                        .border(1.dp, tokens.glassBorderOuter, anyShape)
+                                        .spatialGlassClickable {
+                                            repo.saveSelectedDevice(null, null)
+                                            config = repo.load()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = null,
-                                        tint = tokens.textPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column {
                                     Text(
-                                        text = "Popup Appearance Studio",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = "Any",
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = tokens.textPrimary
-                                    )
-                                    Text(
-                                        text = "Floating connection sheet customization",
-                                        style = MaterialTheme.typography.labelSmall,
                                         color = tokens.textSecondary
                                     )
                                 }
                             }
                         }
 
-                        // Popup Customization Sliders (Single Primary Controls)
+                        if (pairedDevices.isEmpty()) {
+                            Text(
+                                text = "No paired Bluetooth devices found. Pair your audio device in Android Bluetooth settings first, then open Target Devices again.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.textSecondary
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pairedDevices.forEach { device ->
+                                    val isActiveOrPreferred = device.isConnectedNow ||
+                                            device.address.equals(config.selectedDeviceAddress, ignoreCase = true)
+                                    val rowShape = RoundedCornerShape(16.dp)
+                                    val rowFill = if (isActiveOrPreferred) {
+                                        tokens.accentEmeraldGlassFill
+                                    } else {
+                                        tokens.glassRecessedWell
+                                    }
+                                    val rowBorder = if (isActiveOrPreferred) {
+                                        tokens.accentEmeraldGlassBorder
+                                    } else {
+                                        tokens.glassBorderOuter
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(rowShape)
+                                            .background(rowFill)
+                                            .border(1.dp, rowBorder, rowShape)
+                                            .spatialGlassClickable {
+                                                repo.saveSelectedDevice(device.address, device.name)
+                                                config = repo.load()
+                                                registerCompanionPresence(context, device.address)
+                                                showDevicePicker = false
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.glassRecessedWell)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Headphones,
+                                                contentDescription = null,
+                                                tint = if (isActiveOrPreferred) {
+                                                    tokens.accentEmeraldHighlight
+                                                } else {
+                                                    tokens.textSecondary
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = device.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tokens.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                if (device.isConnectedNow) {
+                                                    Text(
+                                                        text = "Connected •",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (tokens.isDark) {
+                                                            tokens.accentEmeraldHighlight
+                                                        } else {
+                                                            tokens.accentEmerald
+                                                        }
+                                                    )
+                                                }
+                                                Text(
+                                                    text = device.address,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFamily = FontFamily.Monospace
+                                                    ),
+                                                    color = tokens.textSecondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val closeShape = RoundedCornerShape(16.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .spatialGlassElevatedPill(
+                                    tokens = tokens,
+                                    shape = closeShape,
+                                    cornerRadiusForSpecular = 16.dp
+                                )
+                                .spatialGlassClickable { showDevicePicker = false }
+                        ) {
+                            Text(
+                                text = "Close",
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // IN-APP FROSTED GLASS DIALOG: POPUP APPEARANCE STUDIO (Blurred Backdrop + Deeper Modal Card)
+    if (showPopupAppearanceDialog) {
+        Dialog(
+            onDismissRequest = { showPopupAppearanceDialog = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // Blurred + frosted scrim backdrop (blocks accidental interaction with dashboard)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .optionalBackdropBlur(16.dp)
+                        .background(tokens.modalScrimColor)
+                        .spatialGlassClickable { showPopupAppearanceDialog = false }
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
+                        .padding(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(tokens.glassRecessedWell)
+                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = tokens.textPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Popup Appearance Studio",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "Floating connection sheet customization",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        }
+
+                        // Popup Customization Sliders
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             MaterialStudioSlider(
                                 label = "Popup Width",
@@ -904,318 +1246,6 @@ fun MainScreen() {
                                 }
                             }
                         }
-                    }
-                }
-
-                // 8. CARD 8: FIND MY EARBUDS ACTION CARD
-                val canFind = activeDeviceTelemetry.isConnected
-                val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (anyRinging) tokens.dangerGlassFill else tokens.glassRecessedWell)
-                                    .border(
-                                        1.dp,
-                                        if (anyRinging) tokens.dangerGlassBorder else tokens.glassBorderOuter,
-                                        CircleShape
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = null,
-                                    tint = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Column {
-                                Text(
-                                    text = "Find My $activeDeviceNoun",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = if (anyRinging) "Ringing locator chirp..." else "Plays locator sound through $activeDeviceNoun",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        val actionShape = RoundedCornerShape(14.dp)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .graphicsLayer { alpha = if (canFind || anyRinging) 1f else 0.5f }
-                                .clip(actionShape)
-                                .background(if (anyRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill)
-                                .border(
-                                    1.dp,
-                                    if (anyRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder,
-                                    actionShape
-                                )
-                                .spatialGlassClickable(enabled = canFind || anyRinging) {
-                                    findTargetAddress = activeDeviceTelemetry.address.ifBlank {
-                                        connectedDevices.firstOrNull {
-                                            it.address.equals(config.selectedDeviceAddress, ignoreCase = true)
-                                        }?.address ?: connectedDevices.firstOrNull()?.address.orEmpty()
-                                    }
-                                    showFindBudsDialog = true
-                                }
-                                .padding(horizontal = 14.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                text = if (anyRinging) "Stop" else "Find",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                            )
-                        }
-                    }
-                }
-
-                // 9. PERMISSIONS NEEDED CARD (ONLY SHOWN IF PERMISSIONS NEEDED)
-                if (!allGranted) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                            .padding(16.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = tokens.warningAmber,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Permissions Needed • Tap to Enable",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary
-                                )
-                            }
-
-                            if (!bluetoothGranted) {
-                                PermissionActionRow(
-                                    title = "Bluetooth Connect",
-                                    subtitle = "Detect when your earbuds connect",
-                                    buttonLabel = "Grant",
-                                    tokens = tokens,
-                                    onClick = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                                        }
-                                    }
-                                )
-                            }
-
-                            if (!overlayGranted) {
-                                PermissionActionRow(
-                                    title = "Display Over Other Apps",
-                                    subtitle = "Show the glass popup on any screen",
-                                    buttonLabel = "Allow",
-                                    tokens = tokens,
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                        settingsLauncher.launch(intent)
-                                    }
-                                )
-                            }
-
-                            if (!batteryOptIgnored) {
-                                PermissionActionRow(
-                                    title = "Unrestricted Background Access",
-                                    subtitle = "Allow background wake-ups so the popup appears reliably",
-                                    buttonLabel = "Allow",
-                                    tokens = tokens,
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                        settingsLauncher.launch(intent)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // IN-APP FROSTED GLASS DIALOG: SELECT PAIRED DEVICES (Blurred Backdrop + Deeper Modal Card)
-    if (showDevicePicker) {
-        Dialog(
-            onDismissRequest = { showDevicePicker = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Blurred + frosted scrim backdrop
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .optionalBackdropBlur(16.dp)
-                        .background(tokens.modalScrimColor)
-                        .spatialGlassClickable { showDevicePicker = false }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
-                        .padding(22.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = "Select Paired Devices",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = tokens.textPrimary
-                        )
-
-                        if (pairedDevices.isEmpty()) {
-                            Text(
-                                text = "No paired Bluetooth devices found. Pair your audio device in Android Bluetooth settings first, then tap Change again.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.textSecondary
-                            )
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                pairedDevices.forEach { device ->
-                                    val isActiveOrPreferred = device.isConnectedNow ||
-                                            device.address.equals(config.selectedDeviceAddress, ignoreCase = true)
-                                    val rowShape = RoundedCornerShape(16.dp)
-                                    val rowFill = if (isActiveOrPreferred) {
-                                        tokens.accentEmeraldGlassFill
-                                    } else {
-                                        tokens.glassRecessedWell
-                                    }
-                                    val rowBorder = if (isActiveOrPreferred) {
-                                        tokens.accentEmeraldGlassBorder
-                                    } else {
-                                        tokens.glassBorderOuter
-                                    }
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(rowShape)
-                                            .background(rowFill)
-                                            .border(1.dp, rowBorder, rowShape)
-                                            .spatialGlassClickable {
-                                                repo.saveSelectedDevice(device.address, device.name)
-                                                config = repo.load()
-                                                registerCompanionPresence(context, device.address)
-                                                showDevicePicker = false
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(tokens.glassRecessedWell)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Headphones,
-                                                contentDescription = null,
-                                                tint = if (isActiveOrPreferred) {
-                                                    tokens.accentEmeraldHighlight
-                                                } else {
-                                                    tokens.textSecondary
-                                                },
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = device.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = tokens.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                if (device.isConnectedNow) {
-                                                    Text(
-                                                        text = "Connected •",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = if (tokens.isDark) {
-                                                            tokens.accentEmeraldHighlight
-                                                        } else {
-                                                            tokens.accentEmerald
-                                                        }
-                                                    )
-                                                }
-                                                Text(
-                                                    text = device.address,
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontFamily = FontFamily.Monospace
-                                                    ),
-                                                    color = tokens.textSecondary
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         val closeShape = RoundedCornerShape(16.dp)
                         Box(
@@ -1228,7 +1258,7 @@ fun MainScreen() {
                                     shape = closeShape,
                                     cornerRadiusForSpecular = 16.dp
                                 )
-                                .spatialGlassClickable { showDevicePicker = false }
+                                .spatialGlassClickable { showPopupAppearanceDialog = false }
                         ) {
                             Text(
                                 text = "Close",
