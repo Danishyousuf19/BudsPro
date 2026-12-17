@@ -15,7 +15,7 @@
                 android:gradientRadius="72"
                 android:type="radial">
                 <item
-                    android:color="#161817"
+                    android:color="#0C4CAF50"
                     android:offset="0.0" />
                 <item
                     android:color="#09090B"

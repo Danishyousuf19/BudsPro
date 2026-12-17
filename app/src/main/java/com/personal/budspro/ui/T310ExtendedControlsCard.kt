@@ -1,6 +1,5 @@
 package com.personal.budspro.ui
 
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -15,15 +14,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.TouchApp
@@ -36,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,13 +55,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.personal.budspro.service.BudsExtendedState
 import com.personal.budspro.service.EarbudGestureConfig
 import com.personal.budspro.service.EarbudRfcommController
 import com.personal.budspro.service.EqualizerPreset
 import com.personal.budspro.service.TouchGestureAction
+
+private enum class SelectedEarbudTab {
+    LEFT, RIGHT
+}
+
+private data class ActiveGesturePickerTarget(
+    val slotTitle: String,
+    val isLeft: Boolean,
+    val isDoubleTap: Boolean,
+    val isTripleTap: Boolean,
+    val isHold: Boolean,
+    val currentAction: TouchGestureAction
+)
 
 @Composable
 fun T310ExtendedControlsCard(
@@ -64,11 +89,13 @@ fun T310ExtendedControlsCard(
     val allStatesMap by EarbudRfcommController.extendedStates.collectAsState()
 
     val normalizedAddr = deviceAddress.trim().uppercase()
+    var selectedEarbudTab by remember { mutableStateOf(SelectedEarbudTab.LEFT) }
+    var activePickerTarget by remember { mutableStateOf<ActiveGesturePickerTarget?>(null) }
 
     LaunchedEffect(normalizedAddr, isConnected) {
         if (normalizedAddr.isNotBlank()) {
-            EarbudRfcommController.loadExtendedState(context, normalizedAddr)
-            if (isConnected) {
+            val loaded = EarbudRfcommController.loadExtendedState(context, normalizedAddr)
+            if (isConnected && !loaded.isSynced && !loaded.isSyncing) {
                 EarbudRfcommController.syncExtendedFeatures(context, normalizedAddr)
             }
         }
@@ -82,16 +109,15 @@ fun T310ExtendedControlsCard(
         }
     }
 
-    val hasAnyDetectedControl = extState.supportsLowLatency ||
-            extState.supportsVoiceEnhancer ||
-            extState.supportsWindNoise ||
-            extState.supports3dAudio ||
-            extState.supportsBassBoostFeature ||
-            extState.supportsEq ||
-            extState.supportsGestures ||
-            extState.isProtocolSupported
+    // Only show & allow modifications once live earbud detection & sync is complete (matching Noise Control)
+    val canModify = isConnected && extState.isSynced && !extState.isSyncing && normalizedAddr.isNotBlank()
+    val shouldShowCard = isConnected && extState.isProtocolSupported && extState.isSynced
 
-    val shouldShowCard = isConnected && hasAnyDetectedControl
+    LaunchedEffect(canModify) {
+        if (!canModify) {
+            activePickerTarget = null
+        }
+    }
 
     AnimatedVisibility(
         visible = shouldShowCard,
@@ -105,304 +131,452 @@ fun T310ExtendedControlsCard(
         ) + fadeOut(animationSpec = tween(durationMillis = 150)),
         modifier = modifier
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                .padding(18.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // CARD 3: AUDIO ENHANCEMENTS CARD
+            val hasAnyToggle = extState.supportsLowLatency ||
+                    extState.supportsVoiceEnhancer ||
+                    extState.supportsWindNoise ||
+                    extState.supports3dAudio ||
+                    extState.supportsBassBoostFeature
+
+            if (hasAnyToggle) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
+                        .padding(18.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(tokens.glassRecessedWell)
-                                .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = tokens.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "Sound & Touch Studio",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary
-                            )
-                            val subtitleParts = buildList {
-                                if (extState.supportsDualConnection) {
-                                    val dualLabel = when (extState.dualConnectionEnabled) {
-                                        true -> "Dual Conn: ON"
-                                        false -> "Dual Conn: OFF"
-                                        null -> "Dual Conn: --"
-                                    }
-                                    add(dualLabel)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                if (extState.lastAckStatus.isNotBlank()) {
-                                    add(extState.lastAckStatus)
+                                Column {
+                                    Text(
+                                        text = "Audio Enhancements",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "Hardware acoustic processing switches",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
                                 }
                             }
-                            Text(
-                                text = subtitleParts.joinToString(" • ").ifBlank { "Device features synced" },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-                    }
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .spatialGlassElevatedPill(
-                                tokens = tokens,
-                                shape = CircleShape,
-                                cornerRadiusForSpecular = 17.dp
-                            )
-                            .spatialGlassClickable(enabled = normalizedAddr.isNotBlank()) {
-                                EarbudRfcommController.syncExtendedFeatures(context, normalizedAddr)
-                            }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Sync Earbud Settings",
-                            tint = tokens.textPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-
-                val hasAnyToggle = extState.supportsLowLatency ||
-                        extState.supportsVoiceEnhancer ||
-                        extState.supportsWindNoise ||
-                        extState.supports3dAudio ||
-                        extState.supportsBassBoostFeature
-
-                if (hasAnyToggle) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (extState.supportsLowLatency) {
-                            FeatureToggleRow(
-                                title = "Low Latency Mode",
-                                subtitle = "Lower audio delay for gaming & video",
+                            StudioFeatureTile(
+                                title = "Low Latency (Game Mode)",
+                                subtitle = "Ultra-low latency for video & gaming sync",
                                 icon = Icons.Rounded.Speed,
                                 checked = extState.lowLatencyEnabled,
-                                enabled = normalizedAddr.isNotBlank(),
+                                enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
                                     EarbudRfcommController.setLowLatency(context, normalizedAddr, it)
                                 }
                             )
                         }
-                        if (extState.supportsVoiceEnhancer) {
-                            FeatureToggleRow(
-                                title = "Voice Enhancer",
-                                subtitle = "Boost vocal clarity & call speech",
-                                icon = Icons.Rounded.GraphicEq,
-                                checked = extState.voiceEnhancerEnabled,
-                                enabled = normalizedAddr.isNotBlank(),
-                                tokens = tokens,
-                                onCheckedChange = {
-                                    EarbudRfcommController.setVoiceEnhancer(context, normalizedAddr, it)
-                                }
-                            )
-                        }
                         if (extState.supportsWindNoise) {
-                            FeatureToggleRow(
+                            StudioFeatureTile(
                                 title = "Wind Noise Reduction",
-                                subtitle = "Cut wind rush during outdoor use",
+                                subtitle = "Suppresses outdoor wind rush",
                                 icon = Icons.Rounded.SurroundSound,
                                 checked = extState.windNoiseReductionEnabled,
-                                enabled = normalizedAddr.isNotBlank(),
+                                enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
                                     EarbudRfcommController.setWindNoiseReduction(context, normalizedAddr, it)
                                 }
                             )
                         }
+                        if (extState.supportsVoiceEnhancer) {
+                            StudioFeatureTile(
+                                title = "Voice Enhancer",
+                                subtitle = "Boosts vocal clarity for calls & speech",
+                                icon = Icons.Rounded.Mic,
+                                checked = extState.voiceEnhancerEnabled,
+                                enabled = canModify,
+                                tokens = tokens,
+                                onCheckedChange = {
+                                    EarbudRfcommController.setVoiceEnhancer(context, normalizedAddr, it)
+                                }
+                            )
+                        }
                         if (extState.supports3dAudio) {
-                            FeatureToggleRow(
-                                title = "3D Audio",
-                                subtitle = "Spatial soundstage processing",
+                            StudioFeatureTile(
+                                title = "3D Spatial Audio",
+                                subtitle = "Expands acoustic soundstage processing",
                                 icon = Icons.Rounded.SurroundSound,
                                 checked = extState.spatial3dAudioEnabled,
-                                enabled = normalizedAddr.isNotBlank(),
+                                enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
                                     EarbudRfcommController.set3dAudio(context, normalizedAddr, it)
                                 }
                             )
                         }
-                        if (extState.supportsBassBoostFeature) {
-                            FeatureToggleRow(
-                                title = "Bass Boost Switch",
-                                subtitle = "Hardware bass enhancement flag",
-                                icon = Icons.Rounded.GraphicEq,
-                                checked = extState.bassBoostFeatureEnabled,
-                                enabled = normalizedAddr.isNotBlank(),
-                                tokens = tokens,
-                                onCheckedChange = {
-                                    EarbudRfcommController.setBassBoostFeature(context, normalizedAddr, it)
-                                }
-                            )
-                        }
+//                        if (extState.supportsBassBoostFeature) {
+//                            StudioFeatureTile(
+//                                title = "Bass Boost Switch",
+//                                subtitle = "Hardware dynamic bass enhancement",
+//                                icon = Icons.Rounded.MusicNote,
+//                                checked = extState.bassBoostFeatureEnabled,
+//                                enabled = canModify,
+//                                tokens = tokens,
+//                                onCheckedChange = {
+//                                    EarbudRfcommController.setBassBoostFeature(context, normalizedAddr, it)
+//                                }
+//                            )
+//                        }
                     }
                 }
+            }
 
-                if (extState.supportsEq) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Equalizer Preset",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.textPrimary
-                        )
+            // CARD 4: EQUALIZER STUDIO CARD
+            if (extState.supportsEq) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
+                        .padding(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Equalizer Studio",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary
+                                    )
+                                    val activeLabel = extState.eqPresetLabel ?: EqualizerPreset.RECOMMENDED.label
+                                    Text(
+                                        text = "Active Profile: $activeLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        // Preset Chips Container
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             EqualizerPreset.entries.forEach { preset ->
                                 val selected = extState.eqPreset == preset.id
                                 val chipShape = RoundedCornerShape(14.dp)
+                                val bgFill = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell
+                                val borderCol = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter
+                                val textCol = if (selected) {
+                                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                } else {
+                                    tokens.textSecondary
+                                }
+
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .clip(chipShape)
-                                        .background(
-                                            if (selected) tokens.accentEmeraldGlassFill
-                                            else tokens.glassRecessedWell
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-                                            chipShape
-                                        )
-                                        .spatialGlassClickable(enabled = normalizedAddr.isNotBlank()) {
+                                        .background(bgFill)
+                                        .border(1.dp, borderCol, chipShape)
+                                        .spatialGlassClickable(enabled = canModify) {
                                             EarbudRfcommController.setEqPreset(context, normalizedAddr, preset)
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .padding(horizontal = 14.dp, vertical = 9.dp)
                                 ) {
                                     Text(
                                         text = preset.label,
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) {
-                                            if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                        } else {
-                                            tokens.textSecondary
-                                        }
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = textCol
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                if (extState.supportsGestures) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // CARD 5: TOUCH GESTURE STUDIO CARD
+            if (extState.supportsGestures) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
+                        .padding(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TouchApp,
-                                contentDescription = null,
-                                tint = tokens.textPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Touch Gestures",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = tokens.textPrimary
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TouchApp,
+                                        contentDescription = null,
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Touch Gesture Studio",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "Rebind earbud touch sensors",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
                         }
 
+                        // Earbud Selector Switcher (Left vs Right)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
+                                .padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val leftSelected = selectedEarbudTab == SelectedEarbudTab.LEFT
+                            val rightSelected = selectedEarbudTab == SelectedEarbudTab.RIGHT
+                            val pillShape = CircleShape
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (leftSelected) {
+                                            Modifier.spatialGlassElevatedPill(
+                                                tokens = tokens,
+                                                shape = pillShape,
+                                                cornerRadiusForSpecular = 20.dp
+                                            )
+                                        } else {
+                                            Modifier.clip(pillShape)
+                                        }
+                                    )
+                                    .spatialGlassClickable {
+                                        selectedEarbudTab = SelectedEarbudTab.LEFT
+                                    }
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = if (leftSelected) {
+                                        if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                    } else {
+                                        tokens.textSecondary
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Left Earbud",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (leftSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (leftSelected) tokens.textPrimary else tokens.textSecondary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(
+                                        if (rightSelected) {
+                                            Modifier.spatialGlassElevatedPill(
+                                                tokens = tokens,
+                                                shape = pillShape,
+                                                cornerRadiusForSpecular = 20.dp
+                                            )
+                                        } else {
+                                            Modifier.clip(pillShape)
+                                        }
+                                    )
+                                    .spatialGlassClickable {
+                                        selectedEarbudTab = SelectedEarbudTab.RIGHT
+                                    }
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = if (rightSelected) {
+                                        if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                    } else {
+                                        tokens.textSecondary
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Right Earbud",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (rightSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (rightSelected) tokens.textPrimary else tokens.textSecondary
+                                )
+                            }
+                        }
+
+                        // Gesture slots for active earbud tab
                         val g = extState.gestures
-                        GestureSlotSelector(
-                            slotTitle = "Left Double Tap",
-                            current = g.leftDoubleTap,
+                        val isLeft = selectedEarbudTab == SelectedEarbudTab.LEFT
+
+                        ModernGestureSlotTile(
+                            triggerLabel = "Double Tap",
+                            currentAction = if (isLeft) g.leftDoubleTap else g.rightDoubleTap,
                             tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(leftDoubleTap = action) }
-                        }
-                        GestureSlotSelector(
-                            slotTitle = "Left Triple Tap",
-                            current = g.leftTripleTap,
+                            enabled = canModify,
+                            onClick = {
+                                activePickerTarget = ActiveGesturePickerTarget(
+                                    slotTitle = if (isLeft) "Left Earbud • Double Tap" else "Right Earbud • Double Tap",
+                                    isLeft = isLeft,
+                                    isDoubleTap = true,
+                                    isTripleTap = false,
+                                    isHold = false,
+                                    currentAction = if (isLeft) g.leftDoubleTap else g.rightDoubleTap
+                                )
+                            }
+                        )
+
+                        ModernGestureSlotTile(
+                            triggerLabel = "Triple Tap",
+                            currentAction = if (isLeft) g.leftTripleTap else g.rightTripleTap,
                             tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(leftTripleTap = action) }
-                        }
-                        GestureSlotSelector(
-                            slotTitle = "Left Hold",
-                            current = g.leftLongPress,
+                            enabled = canModify,
+                            onClick = {
+                                activePickerTarget = ActiveGesturePickerTarget(
+                                    slotTitle = if (isLeft) "Left Earbud • Triple Tap" else "Right Earbud • Triple Tap",
+                                    isLeft = isLeft,
+                                    isDoubleTap = false,
+                                    isTripleTap = true,
+                                    isHold = false,
+                                    currentAction = if (isLeft) g.leftTripleTap else g.rightTripleTap
+                                )
+                            }
+                        )
+
+                        ModernGestureSlotTile(
+                            triggerLabel = "Touch & Hold",
+                            currentAction = if (isLeft) g.leftLongPress else g.rightLongPress,
                             tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(leftLongPress = action) }
-                        }
-                        GestureSlotSelector(
-                            slotTitle = "Right Double Tap",
-                            current = g.rightDoubleTap,
-                            tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(rightDoubleTap = action) }
-                        }
-                        GestureSlotSelector(
-                            slotTitle = "Right Triple Tap",
-                            current = g.rightTripleTap,
-                            tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(rightTripleTap = action) }
-                        }
-                        GestureSlotSelector(
-                            slotTitle = "Right Hold",
-                            current = g.rightLongPress,
-                            tokens = tokens,
-                            enabled = normalizedAddr.isNotBlank()
-                        ) { action ->
-                            updateGesture(context, normalizedAddr, g) { it.copy(rightLongPress = action) }
-                        }
+                            enabled = canModify,
+                            onClick = {
+                                activePickerTarget = ActiveGesturePickerTarget(
+                                    slotTitle = if (isLeft) "Left Earbud • Touch & Hold" else "Right Earbud • Touch & Hold",
+                                    isLeft = isLeft,
+                                    isDoubleTap = false,
+                                    isTripleTap = false,
+                                    isHold = true,
+                                    currentAction = if (isLeft) g.leftLongPress else g.rightLongPress
+                                )
+                            }
+                        )
                     }
                 }
             }
         }
     }
-}
 
-private fun updateGesture(
-    context: Context,
-    address: String,
-    current: EarbudGestureConfig,
-    transform: (EarbudGestureConfig) -> EarbudGestureConfig
-) {
-    EarbudRfcommController.setGestures(context, address, transform(current))
+    // Modal Sheet Picker for Gesture Actions
+    val activeTarget = activePickerTarget
+    if (activeTarget != null) {
+        GestureActionPickerModal(
+            target = activeTarget,
+            tokens = tokens,
+            onSelectAction = { chosenAction ->
+                val g = extState.gestures
+                val nextConfig = when {
+                    activeTarget.isLeft && activeTarget.isDoubleTap -> g.copy(leftDoubleTap = chosenAction)
+                    activeTarget.isLeft && activeTarget.isTripleTap -> g.copy(leftTripleTap = chosenAction)
+                    activeTarget.isLeft && activeTarget.isHold -> g.copy(leftLongPress = chosenAction)
+                    !activeTarget.isLeft && activeTarget.isDoubleTap -> g.copy(rightDoubleTap = chosenAction)
+                    !activeTarget.isLeft && activeTarget.isTripleTap -> g.copy(rightTripleTap = chosenAction)
+                    else -> g.copy(rightLongPress = chosenAction)
+                }
+                EarbudRfcommController.setGestures(context, normalizedAddr, nextConfig)
+                activePickerTarget = null
+            },
+            onDismiss = { activePickerTarget = null }
+        )
+    }
 }
 
 @Composable
-private fun FeatureToggleRow(
+private fun StudioFeatureTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
@@ -417,21 +591,29 @@ private fun FeatureToggleRow(
             .clip(RoundedCornerShape(16.dp))
             .background(tokens.glassRecessedWell)
             .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (checked) tokens.accentEmeraldHighlight else tokens.textSecondary,
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(tokens.glassRecessedWell)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) tokens.textPrimary else tokens.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = tokens.textPrimary
             )
             Text(
@@ -455,61 +637,184 @@ private fun FeatureToggleRow(
 }
 
 @Composable
-private fun GestureSlotSelector(
-    slotTitle: String,
-    current: TouchGestureAction,
+private fun ModernGestureSlotTile(
+    triggerLabel: String,
+    currentAction: TouchGestureAction,
     tokens: SpatialGlassTokens,
     enabled: Boolean,
-    onSelect: (TouchGestureAction) -> Unit
+    onClick: () -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(tokens.glassRecessedWell)
-            .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(14.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
+            .spatialGlassClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = slotTitle,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            text = triggerLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
             color = tokens.textPrimary
         )
+
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TouchGestureAction.entries.forEach { action ->
-                val selected = action == current
-                val pillShape = RoundedCornerShape(10.dp)
-                Box(
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .background(
-                            if (selected) tokens.accentEmeraldGlassFill else Color.Transparent
-                        )
-                        .border(
-                            1.dp,
-                            if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-                            pillShape
-                        )
-                        .spatialGlassClickable(enabled = enabled) { onSelect(action) }
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.accentEmeraldGlassFill)
+                    .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = currentAction.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                )
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "Edit Gesture",
+                tint = tokens.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun GestureActionPickerModal(
+    target: ActiveGesturePickerTarget,
+    tokens: SpatialGlassTokens,
+    onSelectAction: (TouchGestureAction) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .optionalBackdropBlur(16.dp)
+                    .background(tokens.modalScrimColor)
+                    .spatialGlassClickable(onClick = onDismiss)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
+                    .padding(22.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = action.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) {
-                            if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                        } else {
-                            tokens.textSecondary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Select Gesture Action",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = target.slotTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.textSecondary
+                            )
                         }
-                    )
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(tokens.glassRecessedWell)
+                                .spatialGlassClickable(onClick = onDismiss)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TouchGestureAction.entries.forEach { action ->
+                            val isSelected = action == target.currentAction
+                            val pillShape = RoundedCornerShape(16.dp)
+                            val rowFill = if (isSelected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell
+                            val rowBorder = if (isSelected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(pillShape)
+                                    .background(rowFill)
+                                    .border(1.dp, rowBorder, pillShape)
+                                    .spatialGlassClickable {
+                                        onSelectAction(action)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = action.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = tokens.textPrimary
+                                )
+
+                                if (isSelected) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.accentEmeraldHighlight)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
