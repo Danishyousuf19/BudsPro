@@ -89,10 +89,7 @@ Engineered natively with **Kotlin**, **Jetpack Compose**, **Kotlin Coroutines**,
 | **Realme Buds** (T310, T110, Air 5, Air 6, Wireless 3) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **OnePlus Buds** (Buds 3, Buds Pro 2, Z2, Nord Buds) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **OPPO Enco** (Air 3, X2, Free 2) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Apple AirPods** (Pro, Pro 2, Max, Gen 2/3) | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Samsung Galaxy Buds** (Buds 2, FE, Pro) | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Sony WF/WH Series** (WF-1000XM4/XM5, WH-1000XM5) | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| **Generic Bluetooth Headsets & Speakers** | ✅ (HFP) | ❌ | ❌ | ❌ | ❌ | ✅ |
+NOT ALL DEVICES ARE MENTIONED HERE YOU CAN TRY
 
 ---
 
