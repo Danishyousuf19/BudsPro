@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Scaled comfortably inside Android's 72dp adaptive icon safe zone -->
+    <group
+        android:pivotX="54"
+        android:pivotY="56"
+        android:scaleX="0.60"
+        android:scaleY="0.60">
+
+        <!-- =======================================================
+             LEFT SIDE (EARBUD + CONCENTRIC WAVES)
+             Tilted slightly inward (-8°) around head center (34.5, 45.5)
+             ======================================================= -->
+        <group
+            android:pivotX="34.5"
+            android:pivotY="45.5"
+            android:rotation="8">
+
+            <!-- Left Radiating Waves (Tilted 24° inward relative to head) -->
+            <group
+                android:pivotX="34.5"
+                android:pivotY="45.5"
+                android:rotation="24">
+
+                <!-- Left Wave 1 (Inner - Lightest Mint Green) -->
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M18.0,45.5 A16.5,16.5 0 0,1 34.5,29.0"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="2.7">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:endX="20.0"
+                            android:endY="31.0"
+                            android:startX="31.0"
+                            android:startY="42.0"
+                            android:type="linear">
+                            <item android:color="#A7F3D0" android:offset="0.0" />
+                            <item android:color="#6EE7B7" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Left Wave 2 (Middle - Vibrant Emerald) -->
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M12.5,45.5 A22.0,22.0 0 0,1 34.5,23.5"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="2.7">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:endX="15.0"
+                            android:endY="26.0"
+                            android:startX="29.0"
+                            android:startY="40.0"
+                            android:type="linear">
+                            <item android:color="#6EE7B7" android:offset="0.0" />
+                            <item android:color="#22C55E" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Left Wave 3 (Outer - Deep Rich Green) -->
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M7.0,45.5 A27.5,27.5 0 0,1 34.5,18.0"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="2.7">
+                    <aapt:attr name="android:strokeColor">
+                        <gradient
+                            android:endX="10.0"
+                            android:endY="21.0"
+                            android:startX="27.0"
+                            android:startY="38.0"
+                            android:type="linear">
+                            <item android:color="#22C55E" android:offset="0.0" />
+                            <item android:color="#16A34A" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+
+            <!-- Left Tapered Stem -->
+            <path android:pathData="M26.5,55.5 L39.5,58.5 L37.8,81.5 C37.5,85.2 34.4,88 30.8,88 C27.2,88 24.4,85.1 24.7,81.4 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="39"
+                        android:endY="88"
+                        android:startX="26"
+                        android:startY="55"
+                        android:type="linear">
+                        <item android:color="#E4E4E7" android:offset="0.0" />
+                        <item android:color="#9CA3AF" android:offset="1.0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Left Outer Acoustic Housing -->
+            <path android:pathData="M34.5,33 A12.5,12.5 0 1,1 34.49,33 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="44"
+                        android:endY="56"
+                        android:startX="25"
+                        android:startY="34"
+                        android:type="linear">
+                        <item android:color="#FFFFFF" android:offset="0.0" />
+                        <item android:color="#D4D4D8" android:offset="1.0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Left Angled Silicone Ear-Tip Dome -->
+            <path
+                android:fillColor="#09090B"
+                android:pathData="M40.5,36.2 A12.2,12.2 0 1,1 40.49,36.2 Z" />
+
+            <path android:pathData="M40.5,38.4 A10,10 0 1,1 40.49,38.4 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:endX="48"
+                        android:endY="57"
+                        android:startX="33"
+                        android:startY="39"
+                        android:type="linear">
+                        <item android:color="#FFFFFF" android:offset="0.0" />
+                        <item android:color="#E4E4E7" android:offset="0.65" />
+                        <item android:color="#A1A1AA" android:offset="1.0" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+
+            <!-- Left Earbud Nozzle Oval Ring & Center Mesh -->
+            <path
+                android:fillColor="#18181B"
+                android:pathData="M43.2,46.2 C44.5,45.8 46.1,47.1 46.7,49.1 C47.3,51.1 46.7,53.0 45.4,53.4 C44.1,53.8 42.5,52.5 41.9,50.5 C41.3,48.5 41.9,46.6 43.2,46.2 Z" />
+            <path
+                android:fillColor="#22C55E"
+                android:pathData="M43.8,48.2 C44.4,48.0 45.1,48.6 45.4,49.5 C45.7,50.4 45.4,51.3 44.8,51.5 C44.2,51.7 43.5,51.1 43.2,50.2 C42.9,49.3 43.2,48.4 43.8,48.2 Z" />
+
+        </group>
+
+        <!-- =======================================================
+             RIGHT SIDE (EXACT MIRROR OF LEFT SIDE ACROSS X = 54)
+             ======================================================= -->
+        <group
+            android:pivotX="54"
+            android:pivotY="56"
+            android:scaleX="-1"
+            android:scaleY="1">
+
+            <group
+                android:pivotX="34.5"
+                android:pivotY="45.5"
+                android:rotation="8">
+
+                <!-- Right Radiating Waves -->
+                <group
+                    android:pivotX="34.5"
+                    android:pivotY="45.5"
+                    android:rotation="24">
+
+                    <!-- Right Wave 1 (Inner - Lightest Mint Green) -->
+                    <path
+                        android:fillColor="#00000000"
+                        android:pathData="M18.0,45.5 A16.5,16.5 0 0,1 34.5,29.0"
+                        android:strokeLineCap="round"
+                        android:strokeWidth="2.7">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient
+                                android:endX="20.0"
+                                android:endY="31.0"
+                                android:startX="31.0"
+                                android:startY="42.0"
+                                android:type="linear">
+                                <item android:color="#A7F3D0" android:offset="0.0" />
+                                <item android:color="#6EE7B7" android:offset="1.0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+
+                    <!-- Right Wave 2 (Middle - Vibrant Emerald) -->
+                    <path
+                        android:fillColor="#00000000"
+                        android:pathData="M12.5,45.5 A22.0,22.0 0 0,1 34.5,23.5"
+                        android:strokeLineCap="round"
+                        android:strokeWidth="2.7">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient
+                                android:endX="15.0"
+                                android:endY="26.0"
+                                android:startX="29.0"
+                                android:startY="40.0"
+                                android:type="linear">
+                                <item android:color="#6EE7B7" android:offset="0.0" />
+                                <item android:color="#22C55E" android:offset="1.0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+
+                    <!-- Right Wave 3 (Outer - Deep Rich Green) -->
+                    <path
+                        android:fillColor="#00000000"
+                        android:pathData="M7.0,45.5 A27.5,27.5 0 0,1 34.5,18.0"
+                        android:strokeLineCap="round"
+                        android:strokeWidth="2.7">
+                        <aapt:attr name="android:strokeColor">
+                            <gradient
+                                android:endX="10.0"
+                                android:endY="21.0"
+                                android:startX="27.0"
+                                android:startY="38.0"
+                                android:type="linear">
+                                <item android:color="#22C55E" android:offset="0.0" />
+                                <item android:color="#16A34A" android:offset="1.0" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+
+                <!-- Right Tapered Stem -->
+                <path android:pathData="M26.5,55.5 L39.5,58.5 L37.8,81.5 C37.5,85.2 34.4,88 30.8,88 C27.2,88 24.4,85.1 24.7,81.4 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:endX="39"
+                            android:endY="88"
+                            android:startX="26"
+                            android:startY="55"
+                            android:type="linear">
+                            <item android:color="#E4E4E7" android:offset="0.0" />
+                            <item android:color="#9CA3AF" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Right Outer Acoustic Housing -->
+                <path android:pathData="M34.5,33 A12.5,12.5 0 1,1 34.49,33 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:endX="44"
+                            android:endY="56"
+                            android:startX="25"
+                            android:startY="34"
+                            android:type="linear">
+                            <item android:color="#FFFFFF" android:offset="0.0" />
+                            <item android:color="#D4D4D8" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Right Angled Silicone Ear-Tip Dome -->
+                <path
+                    android:fillColor="#09090B"
+                    android:pathData="M40.5,36.2 A12.2,12.2 0 1,1 40.49,36.2 Z" />
+
+                <path android:pathData="M40.5,38.4 A10,10 0 1,1 40.49,38.4 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:endX="48"
+                            android:endY="57"
+                            android:startX="33"
+                            android:startY="39"
+                            android:type="linear">
+                            <item android:color="#FFFFFF" android:offset="0.0" />
+                            <item android:color="#E4E4E7" android:offset="0.65" />
+                            <item android:color="#A1A1AA" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <!-- Right Earbud Nozzle Oval Ring & Center Mesh -->
+                <path
+                    android:fillColor="#18181B"
+                    android:pathData="M43.2,46.2 C44.5,45.8 46.1,47.1 46.7,49.1 C47.3,51.1 46.7,53.0 45.4,53.4 C44.1,53.8 42.5,52.5 41.9,50.5 C41.3,48.5 41.9,46.6 43.2,46.2 Z" />
+                <path
+                    android:fillColor="#22C55E"
+                    android:pathData="M43.8,48.2 C44.4,48.0 45.1,48.6 45.4,49.5 C45.7,50.4 45.4,51.3 44.8,51.5 C44.2,51.7 43.5,51.1 43.2,50.2 C42.9,49.3 43.2,48.4 43.8,48.2 Z" />
+
+            </group>
+        </group>
+
+    </group>
+</vector>
