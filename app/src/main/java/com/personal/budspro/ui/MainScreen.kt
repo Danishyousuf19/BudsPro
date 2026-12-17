@@ -1380,10 +1380,11 @@ private fun NoiseControlStudioCard(
                             .background(tokens.glassRecessedWell)
                             .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
                     ) {
+
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = null,
-                            tint = tokens.textPrimary,
+                            tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
                             modifier = Modifier.size(18.dp)
                         )
                     }

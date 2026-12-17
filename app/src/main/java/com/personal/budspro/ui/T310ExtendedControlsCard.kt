@@ -25,14 +25,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.SpatialTracking
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
@@ -53,13 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.personal.budspro.R
 import com.personal.budspro.service.BudsExtendedState
 import com.personal.budspro.service.EarbudRfcommController
 import com.personal.budspro.service.EqualizerPreset
@@ -176,7 +180,7 @@ fun T310ExtendedControlsCard(
                                         .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
+                                        imageVector = Icons.Rounded.SpatialTracking,
                                         contentDescription = null,
                                         tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
                                         modifier = Modifier.size(18.dp)
@@ -250,19 +254,6 @@ fun T310ExtendedControlsCard(
                                 }
                             )
                         }
-//                        if (extState.supportsBassBoostFeature) {
-//                            StudioFeatureTile(
-//                                title = "Bass Boost Switch",
-//                                subtitle = "Hardware dynamic bass enhancement",
-//                                icon = Icons.Rounded.MusicNote,
-//                                checked = extState.bassBoostFeatureEnabled,
-//                                enabled = canModify,
-//                                tokens = tokens,
-//                                onCheckedChange = {
-//                                    EarbudRfcommController.setBassBoostFeature(context, normalizedAddr, it)
-//                                }
-//                            )
-//                        }
                     }
                 }
             }
@@ -296,7 +287,7 @@ fun T310ExtendedControlsCard(
                                         .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
+                                        imageVector = Icons.Rounded.Equalizer,
                                         contentDescription = null,
                                         tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
                                         modifier = Modifier.size(18.dp)
@@ -384,7 +375,7 @@ fun T310ExtendedControlsCard(
                                     Icon(
                                         imageVector = Icons.Rounded.TouchApp,
                                         contentDescription = null,
-                                        tint = tokens.textPrimary,
+                                        tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -404,7 +395,7 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // Earbud Selector Switcher (Left vs Right)
+                        // Earbud Selector Switcher (Left vs Right, single mirrored + tilted drawable)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -438,14 +429,18 @@ fun T310ExtendedControlsCard(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = null,
+                                    painter = painterResource(R.drawable.ic_earbud_left),
+                                    contentDescription = "Left Earbud",
                                     tint = if (leftSelected) {
                                         if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                                     } else {
                                         tokens.textSecondary
                                     },
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer {
+                                            rotationZ = -12f
+                                        }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -478,14 +473,19 @@ fun T310ExtendedControlsCard(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = null,
+                                    painter = painterResource(R.drawable.ic_earbud_left),
+                                    contentDescription = "Right Earbud",
                                     tint = if (rightSelected) {
                                         if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                                     } else {
                                         tokens.textSecondary
                                     },
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .graphicsLayer {
+                                            scaleX = -1f
+                                            rotationZ = 12f
+                                        }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -762,10 +762,10 @@ private fun ModernGestureSlotTile(
             }
 
             Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = "Edit Gesture",
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Choose Gesture Action",
                 tint = tokens.textSecondary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
