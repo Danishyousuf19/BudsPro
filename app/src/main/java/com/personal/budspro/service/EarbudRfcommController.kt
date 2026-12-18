@@ -214,7 +214,9 @@ data class EarbudGestureConfig(
 data class ConnectedHostDevice(
     val name: String,
     val rawMacHex: String = "",
-    val stateFlagsHex: String = ""
+    val stateFlagsHex: String = "",
+    val isCurrentDevice: Boolean = false,
+    val isConnectedFlag: Boolean = false
 )
 
 data class BudsExtendedState(
@@ -222,18 +224,22 @@ data class BudsExtendedState(
     val productIdHex: String = "",
     val isProtocolSupported: Boolean = false,
     val supportsLowLatency: Boolean = false,
+    val supportsVocalEnhancement: Boolean = false,
     val supportsWindNoise: Boolean = false,
     val supports3dAudio: Boolean = false,
     val supportsBassBoostFeature: Boolean = false,
+    // Volume Enhancer (0x0407); retains existing field/pref name for backward compatibility
     val supportsVoiceEnhancer: Boolean = false,
     val supportsDualConnection: Boolean = false,
     val supportsEq: Boolean = false,
     val supportsGestures: Boolean = false,
     val supportsHoldCycle: Boolean = false,
     val lowLatencyEnabled: Boolean = false,
+    val vocalEnhancementEnabled: Boolean = false,
     val windNoiseReductionEnabled: Boolean = false,
     val spatial3dAudioEnabled: Boolean = false,
     val bassBoostFeatureEnabled: Boolean = false,
+    // Volume Enhancer (0x0407); retains existing field/pref name for backward compatibility
     val voiceEnhancerEnabled: Boolean = false,
     val dualConnectionEnabled: Boolean? = null,
     val eqPreset: Int? = null,
@@ -293,6 +299,7 @@ object EarbudRfcommController {
     private const val METADATA_UNTETHERED_CASE_CHARGING = 15
 
     private const val FEATURE_LOW_LATENCY: Byte = 0x06
+    private const val FEATURE_VOCAL_ENHANCEMENT: Byte = 0x09
     private const val FEATURE_DUAL_CONNECTION: Byte = 0x11
     private const val FEATURE_WIND_NOISE_REDUCTION: Byte = 0x1A
     private const val FEATURE_3D_AUDIO: Byte = 0x1B
@@ -361,6 +368,7 @@ object EarbudRfcommController {
     private val extendedDeviceStates = ConcurrentHashMap<String, BudsExtendedState>()
     private val liveExtSyncProgress = ConcurrentHashMap<String, LiveExtSyncProgress>()
     private val pendingCommandAcks = ConcurrentHashMap<String, CopyOnWriteArrayList<PendingCommandAck>>()
+    private val volumeEnhancerReadbackSeq = ConcurrentHashMap<String, AtomicInteger>()
 
     private val _connectedDevices = MutableStateFlow<List<LiveBudsTelemetry>>(emptyList())
     val connectedDevices: StateFlow<List<LiveBudsTelemetry>> = _connectedDevices.asStateFlow()
@@ -1013,6 +1021,12 @@ object EarbudRfcommController {
                             }.getOrDefault(false)
                         }
                         if (!wrote) break
+                        if (pkt.size >= 6 &&
+                            (pkt[4].toInt() and 0xFF) == 0x10 &&
+                            (pkt[5].toInt() and 0xFF) == 0x01
+                        ) {
+                            Log.d(DEBUG_TAG, "TX_0110[$key] ${pkt.toHex()}")
+                        }
                         if (idx == mainExtLastIndex) {
                             markExtQueriesSent(key)
                         }
@@ -1306,6 +1320,17 @@ object EarbudRfcommController {
         return ctx?.getSharedPreferences(EXT_PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private fun buildVolumeEnhancerQueryPacket(): ByteArray =
+        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x10, 0x01, nextExtSeq(), 0x00, 0x00)
+
+    // Verified from log (17:03:07 / 17:03:09):
+    // Dual OFF -> TX 0x0413 payload 08 00 01; Dual ON -> TX 0x0413 payload 08 00 00
+    private fun buildDualConnectionFollowUpPacket(enabled: Boolean): ByteArray =
+        byteArrayOf(
+            0xAA.toByte(), 0x0A, 0x00, 0x00, 0x13, 0x04, nextExtSeq(), 0x03, 0x00,
+            0x08, 0x00, if (enabled) 0x00 else 0x01
+        )
+
     private fun buildExtendedQueryPackets(): List<ByteArray> = listOf(
         byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x03, 0x01, nextExtSeq(), 0x00, 0x00),
         byteArrayOf(
@@ -1315,7 +1340,9 @@ object EarbudRfcommController {
         byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x0F, 0x01, nextExtSeq(), 0x00, 0x00),
         byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x08, 0x01, nextExtSeq(), 0x00, 0x00),
         // Hold Cycle query verified from log: AA 09 00 00 0C 01 [seq] 02 00 02 01
-        byteArrayOf(0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, nextExtSeq(), 0x02, 0x00, 0x02, 0x01)
+        byteArrayOf(0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, nextExtSeq(), 0x02, 0x00, 0x02, 0x01),
+        // Non-blocking Volume Enhancement GET probe (0x0110 -> 0x8110; not in allMainRepliesReceived)
+        buildVolumeEnhancerQueryPacket()
     )
 
     private fun buildDeviceInfoQueryPackets(): List<ByteArray> = listOf(
@@ -1365,6 +1392,7 @@ object EarbudRfcommController {
             productIdHex = sp.getString("${prefix}pid", "") ?: "",
             isProtocolSupported = sp.getBoolean("${prefix}proto_ok", false),
             supportsLowLatency = sp.getBoolean("${prefix}sup_ll", false),
+            supportsVocalEnhancement = sp.getBoolean("${prefix}sup_vocal_enh", false),
             supportsWindNoise = sp.getBoolean("${prefix}sup_wnr", false),
             supports3dAudio = sp.getBoolean("${prefix}sup_3d", false),
             supportsBassBoostFeature = sp.getBoolean("${prefix}sup_bb", false),
@@ -1374,6 +1402,7 @@ object EarbudRfcommController {
             supportsGestures = sp.getBoolean("${prefix}sup_gest", false),
             supportsHoldCycle = sp.getBoolean("${prefix}sup_hold_cycle", false),
             lowLatencyEnabled = sp.getBoolean("${prefix}low_latency", false),
+            vocalEnhancementEnabled = sp.getBoolean("${prefix}vocal_enh", false),
             windNoiseReductionEnabled = sp.getBoolean("${prefix}wnr", false),
             spatial3dAudioEnabled = sp.getBoolean("${prefix}3d_audio", false),
             bassBoostFeatureEnabled = sp.getBoolean("${prefix}bass_boost_feat", false),
@@ -1607,6 +1636,15 @@ object EarbudRfcommController {
         sendExtendedFeaturePacket(context, key, FEATURE_LOW_LATENCY, enabled, "Low Latency")
     }
 
+    // Vocal Enhancement (Feature ID 0x09 via 0x0403 / 0x010D / 0x810D)
+    fun setVocalEnhancement(context: Context, address: String, enabled: Boolean) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+        if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+        sendExtendedFeaturePacket(context, key, FEATURE_VOCAL_ENHANCEMENT, enabled, "Vocal Enhancement")
+    }
+
     fun setWindNoiseReduction(context: Context, address: String, enabled: Boolean) {
         val key = normAddr(address)
         if (key.isBlank()) return
@@ -1636,7 +1674,14 @@ object EarbudRfcommController {
         if (key.isBlank()) return
         val cur = extendedStateFor(key)
         if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
-        sendExtendedFeaturePacket(context, key, FEATURE_DUAL_CONNECTION, enabled, "Dual-device connection")
+        sendExtendedFeaturePacket(
+            context = context,
+            address = key,
+            featureId = FEATURE_DUAL_CONNECTION,
+            enabled = enabled,
+            featureLabel = "Dual-device connection",
+            followUpPacket = buildDualConnectionFollowUpPacket(enabled)
+        )
     }
 
     fun refreshDeviceInfo(context: Context, address: String) {
@@ -1672,31 +1717,80 @@ object EarbudRfcommController {
         }
     }
 
-    fun setVoiceEnhancer(context: Context, address: String, enabled: Boolean) {
+    private fun parseMacHex(rawMacHex: String): ByteArray? {
+        val parts = rawMacHex.trim().split(":").filter { it.isNotBlank() }
+        if (parts.size != 6) return null
+        val bytes = ByteArray(6)
+        for (i in 0 until 6) {
+            val v = parts[i].toIntOrNull(16) ?: return null
+            if (v !in 0..0xFF) return null
+            bytes[i] = v.toByte()
+        }
+        return bytes
+    }
+
+    // Verified from log (17:03:11): TX 0x040B [01, 6B MAC, 02] -> RX 0x840B [00] -> TX 0x0112 -> RX 0x8112
+    fun deleteConnectedHostDevice(
+        context: Context,
+        address: String,
+        targetDevice: ConnectedHostDevice
+    ) {
         val key = normAddr(address)
         if (key.isBlank()) return
         val cur = extendedStateFor(key)
         if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+        if (targetDevice.isCurrentDevice) {
+            updateExtendedState(context, key) {
+                it.copy(lastError = "Cannot remove this phone from the earbuds")
+            }
+            return
+        }
+        val macBytes = parseMacHex(targetDevice.rawMacHex) ?: run {
+            updateExtendedState(context, key) {
+                it.copy(lastError = "Invalid device address for ${targetDevice.name}")
+            }
+            return
+        }
+
         updateExtendedState(context, key) {
-            it.copy(isUpdating = true, pendingActionLabel = "Updating Voice Enhancer...", lastError = null)
+            it.copy(
+                isUpdating = true,
+                pendingActionLabel = "Removing ${targetDevice.name}...",
+                lastError = null
+            )
         }
 
         scope.launch {
             extMutex.withLock {
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
-                val frame = byteArrayOf(
-                    0xAA.toByte(), 0x08, 0x00, 0x00, 0x07, 0x04, seq, 0x01, 0x00,
-                    if (enabled) 0x01 else 0x00
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
+
+                val deleteFrame = byteArrayOf(
+                    0xAA.toByte(), 0x0F, 0x00, 0x00, 0x0B, 0x04, seq, 0x08, 0x00,
+                    0x01,
+                    macBytes[0], macBytes[1], macBytes[2], macBytes[3], macBytes[4], macBytes[5],
+                    0x02
+                )
+                val queryDevicesFrame = byteArrayOf(
+                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x12, 0x01, qSeq, 0x00, 0x00
                 )
                 val pending = PendingCommandAck(
                     key = key,
-                    cmdGroup = 0x07,
+                    cmdGroup = 0x0B,
                     expectedAckCmdId = 0x84,
-                    expectedSeq = seqInt
+                    expectedSeq = seqInt,
+                    requireReadbackCmdGroup = 0x12,
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt
                 )
                 registerPendingAck(pending)
-                val sent = writeExtendedPackets(context.applicationContext, key, listOf(frame))
+                val sent = writeExtendedPackets(
+                    context.applicationContext,
+                    key,
+                    listOf(deleteFrame, queryDevicesFrame)
+                )
                 val confirmed = if (sent) {
                     withTimeoutOrNull(2000L) { pending.deferred.await() } == true
                 } else {
@@ -1707,17 +1801,76 @@ object EarbudRfcommController {
                 updateExtendedState(context, key) {
                     if (confirmed) {
                         it.copy(
-                            voiceEnhancerEnabled = enabled,
                             isUpdating = false,
                             pendingActionLabel = null,
                             lastError = null,
-                            lastAckStatus = "Voice Enhancer: ${if (enabled) "ON" else "OFF"}"
+                            lastAckStatus = "Removed ${targetDevice.name}"
                         )
                     } else {
                         it.copy(
                             isUpdating = false,
                             pendingActionLabel = null,
-                            lastError = "Failed to confirm Voice Enhancer change",
+                            lastError = "Failed to remove ${targetDevice.name}",
+                            lastAckStatus = "Device removal failed"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Volume Enhancer (0x0407); retains existing method name for backward compatibility
+    fun setVoiceEnhancer(context: Context, address: String, enabled: Boolean) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+        if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+        updateExtendedState(context, key) {
+            it.copy(isUpdating = true, pendingActionLabel = "Updating Volume Enhancer...", lastError = null)
+        }
+
+        scope.launch {
+            extMutex.withLock {
+                val seq = nextExtSeq()
+                val seqInt = seq.toInt() and 0xFF
+                val readbackBefore = volumeEnhancerReadbackSeq[key]?.get() ?: 0
+                val frame = byteArrayOf(
+                    0xAA.toByte(), 0x08, 0x00, 0x00, 0x07, 0x04, seq, 0x01, 0x00,
+                    if (enabled) 0x01 else 0x00
+                )
+                val queryFrame = buildVolumeEnhancerQueryPacket()
+                // Keep ACK wait on 0x8407 only until 0x8110 readback is confirmed on T310
+                val pending = PendingCommandAck(
+                    key = key,
+                    cmdGroup = 0x07,
+                    expectedAckCmdId = 0x84,
+                    expectedSeq = seqInt
+                )
+                registerPendingAck(pending)
+                val sent = writeExtendedPackets(context.applicationContext, key, listOf(frame, queryFrame))
+                val confirmed = if (sent) {
+                    withTimeoutOrNull(2000L) { pending.deferred.await() } == true
+                } else {
+                    false
+                }
+                unregisterPendingAck(pending)
+
+                updateExtendedState(context, key) {
+                    if (confirmed) {
+                        val gotFreshReadback = (volumeEnhancerReadbackSeq[key]?.get() ?: 0) > readbackBefore
+                        val resolvedEnabled = if (gotFreshReadback) it.voiceEnhancerEnabled else enabled
+                        it.copy(
+                            voiceEnhancerEnabled = resolvedEnabled,
+                            isUpdating = false,
+                            pendingActionLabel = null,
+                            lastError = null,
+                            lastAckStatus = "Volume Enhancer: ${if (resolvedEnabled) "ON" else "OFF"}"
+                        )
+                    } else {
+                        it.copy(
+                            isUpdating = false,
+                            pendingActionLabel = null,
+                            lastError = "Failed to confirm Volume Enhancer change",
                             lastAckStatus = "Send failed"
                         )
                     }
@@ -1996,7 +2149,8 @@ object EarbudRfcommController {
         address: String,
         featureId: Byte,
         enabled: Boolean,
-        featureLabel: String
+        featureLabel: String,
+        followUpPacket: ByteArray? = null
     ) {
         val key = normAddr(address)
         if (key.isBlank()) return
@@ -2035,10 +2189,23 @@ object EarbudRfcommController {
                 }
                 unregisterPendingAck(pending)
 
+                if (confirmed && followUpPacket != null) {
+                    val followUpSent = writeExtendedPackets(
+                        context.applicationContext,
+                        key,
+                        listOf(followUpPacket)
+                    )
+                    Log.d(
+                        DEBUG_TAG,
+                        "DUAL_FOLLOWUP_TX[$key] sent=$followUpSent hex=${followUpPacket.toHex()}"
+                    )
+                }
+
                 updateExtendedState(context, key) {
                     if (confirmed) {
                         val actualOn = when (featureId) {
                             FEATURE_LOW_LATENCY -> it.lowLatencyEnabled
+                            FEATURE_VOCAL_ENHANCEMENT -> it.vocalEnhancementEnabled
                             FEATURE_DUAL_CONNECTION -> it.dualConnectionEnabled ?: enabled
                             FEATURE_WIND_NOISE_REDUCTION -> it.windNoiseReductionEnabled
                             FEATURE_3D_AUDIO -> it.spatial3dAudioEnabled
@@ -2246,7 +2413,34 @@ object EarbudRfcommController {
                     }
                 }
 
+                // 0x8110 Volume Enhancement readback probe (paired with 0x0407; unconfirmed on T310).
+                // Strictly accepts only 2-byte [0x00, 0x00/0x01].
+                cmdGroup == 0x10 && cmdId == 0x81 && payloadStart < frameEnd -> {
+                    val payloadLen = frameEnd - payloadStart
+                    val status = data[payloadStart].toInt() and 0xFF
+                    val payloadHex = data.copyOfRange(payloadStart, frameEnd).toHex()
+                    Log.d(
+                        DEBUG_TAG,
+                        "RX_8110[$key] status=0x%02X len=$payloadLen payload=$payloadHex".format(status)
+                    )
+                    if (status == 0x00 && payloadLen == 2) {
+                        val rawState = data[payloadStart + 1].toInt() and 0xFF
+                        if (rawState == 0x00 || rawState == 0x01) {
+                            val isEnabled = rawState == 0x01
+                            volumeEnhancerReadbackSeq.computeIfAbsent(key) { AtomicInteger(0) }.incrementAndGet()
+                            updateExtendedState(appContextRef, key) { cur ->
+                                cur.copy(
+                                    isProtocolSupported = true,
+                                    supportsVoiceEnhancer = true,
+                                    voiceEnhancerEnabled = isEnabled
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 0x8112 Connected host device list: [00] [count] N x ([6B raw MAC] [3B flags] [1B len] [name])
+                // Verified from log: flags 0F 02 01 = this phone on, 10 02 00 = other host on
                 cmdGroup == 0x12 && cmdId == 0x81 && payloadStart + 2 <= frameEnd -> {
                     val status = data[payloadStart].toInt() and 0xFF
                     if (status == 0x00) {
@@ -2272,7 +2466,9 @@ object EarbudRfcommController {
                                 ConnectedHostDevice(
                                     name = hostName,
                                     rawMacHex = macHex,
-                                    stateFlagsHex = "%02X %02X %02X".format(flag0, flag1, flag2)
+                                    stateFlagsHex = "%02X %02X %02X".format(flag0, flag1, flag2),
+                                    isCurrentDevice = (flag2 == 0x01),
+                                    isConnectedFlag = (flag1 == 0x02)
                                 )
                             )
                             idx = nameEnd
@@ -2287,7 +2483,14 @@ object EarbudRfcommController {
                                 deviceInfoUpdatedAtMs = now
                             )
                         }
+                        notifyPendingReadback(key, cmdGroup, cmdId, seq)
                     }
+                }
+
+                // 0x8413 Dual follow-up ACK (if earbuds ever emit one)
+                cmdGroup == 0x13 && cmdId == 0x84 && payloadStart < frameEnd -> {
+                    val payloadHex = data.copyOfRange(payloadStart, frameEnd).toHex()
+                    Log.d(DEBUG_TAG, "RX_8413[$key] seq=$seq payload=$payloadHex")
                 }
 
                 // 0x8114 Audio codec code: [00] [codecByte]
@@ -2304,7 +2507,7 @@ object EarbudRfcommController {
                     }
                 }
 
-                (cmdGroup == 0x03 || cmdGroup == 0x04 || cmdGroup == 0x06 || cmdGroup == 0x01) &&
+                (cmdGroup == 0x03 || cmdGroup == 0x04 || cmdGroup == 0x06 || cmdGroup == 0x01 || cmdGroup == 0x0B) &&
                         cmdId == 0x84 && payloadStart < frameEnd -> {
                     val status = data[payloadStart].toInt() and 0xFF
                     notifyPendingAck(key, cmdGroup, cmdId, seq, status)
@@ -2359,12 +2562,14 @@ object EarbudRfcommController {
                         val count = data[payloadStart + 1].toInt() and 0xFF
                         var idx = payloadStart + 2
                         var lowLat: Boolean? = null
+                        var vocalEnh: Boolean? = null
                         var dualConn: Boolean? = null
                         var wnr: Boolean? = null
                         var d3: Boolean? = null
                         var bassBoost: Boolean? = null
 
                         var hasLowLat = false
+                        var hasVocalEnh = false
                         var hasDualConn = false
                         var hasWnr = false
                         var has3d = false
@@ -2378,6 +2583,10 @@ object EarbudRfcommController {
                                     0x06 -> {
                                         hasLowLat = true
                                         lowLat = enabled
+                                    }
+                                    0x09 -> {
+                                        hasVocalEnh = true
+                                        vocalEnh = enabled
                                     }
                                     0x11 -> {
                                         hasDualConn = true
@@ -2405,11 +2614,13 @@ object EarbudRfcommController {
                             cur.copy(
                                 isProtocolSupported = true,
                                 supportsLowLatency = hasLowLat || cur.supportsLowLatency,
+                                supportsVocalEnhancement = hasVocalEnh || cur.supportsVocalEnhancement,
                                 supportsDualConnection = hasDualConn || cur.supportsDualConnection,
                                 supportsWindNoise = hasWnr || cur.supportsWindNoise,
                                 supports3dAudio = has3d || cur.supports3dAudio,
                                 supportsBassBoostFeature = hasBassBoost || cur.supportsBassBoostFeature,
                                 lowLatencyEnabled = lowLat ?: cur.lowLatencyEnabled,
+                                vocalEnhancementEnabled = vocalEnh ?: cur.vocalEnhancementEnabled,
                                 dualConnectionEnabled = dualConn ?: cur.dualConnectionEnabled,
                                 windNoiseReductionEnabled = wnr ?: cur.windNoiseReductionEnabled,
                                 spatial3dAudioEnabled = d3 ?: cur.spatial3dAudioEnabled,
@@ -2554,6 +2765,7 @@ object EarbudRfcommController {
             putString("${prefix}pid", st.productIdHex)
             putBoolean("${prefix}proto_ok", st.isProtocolSupported)
             putBoolean("${prefix}sup_ll", st.supportsLowLatency)
+            putBoolean("${prefix}sup_vocal_enh", st.supportsVocalEnhancement)
             putBoolean("${prefix}sup_wnr", st.supportsWindNoise)
             putBoolean("${prefix}sup_3d", st.supports3dAudio)
             putBoolean("${prefix}sup_bb", st.supportsBassBoostFeature)
@@ -2563,6 +2775,7 @@ object EarbudRfcommController {
             putBoolean("${prefix}sup_gest", st.supportsGestures)
             putBoolean("${prefix}sup_hold_cycle", st.supportsHoldCycle)
             putBoolean("${prefix}low_latency", st.lowLatencyEnabled)
+            putBoolean("${prefix}vocal_enh", st.vocalEnhancementEnabled)
             putBoolean("${prefix}wnr", st.windNoiseReductionEnabled)
             putBoolean("${prefix}3d_audio", st.spatial3dAudioEnabled)
             putBoolean("${prefix}bass_boost_feat", st.bassBoostFeatureEnabled)

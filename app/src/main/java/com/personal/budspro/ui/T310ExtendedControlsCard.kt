@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -70,6 +71,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.personal.budspro.R
 import com.personal.budspro.service.BudsExtendedState
+import com.personal.budspro.service.ConnectedHostDevice
 import com.personal.budspro.service.EarbudRfcommController
 import com.personal.budspro.service.EqualizerPreset
 import com.personal.budspro.service.HoldCycleMode
@@ -140,6 +142,12 @@ fun T310ExtendedControlsCard(
         }
     }
 
+    LaunchedEffect(showConnectedDevicesModal, canModify, normalizedAddr) {
+        if (showConnectedDevicesModal && canModify) {
+            EarbudRfcommController.refreshDeviceInfo(context, normalizedAddr)
+        }
+    }
+
     AnimatedVisibility(
         visible = shouldShowCard,
         enter = expandVertically(
@@ -155,6 +163,7 @@ fun T310ExtendedControlsCard(
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // CARD 3: AUDIO ENHANCEMENTS CARD
             val hasAnyToggle = extState.supportsLowLatency ||
+                    extState.supportsVocalEnhancement ||
                     extState.supportsVoiceEnhancer ||
                     extState.supportsWindNoise ||
                     extState.supports3dAudio ||
@@ -249,6 +258,21 @@ fun T310ExtendedControlsCard(
                                 onCheckedChange = {
                                     if (controlsInteractive) {
                                         EarbudRfcommController.setVoiceEnhancer(context, normalizedAddr, it)
+                                    }
+                                }
+                            )
+                        }
+                        if (extState.supportsVocalEnhancement) {
+                            StudioFeatureTile(
+                                title = "Vocal Enhancement",
+                                subtitle = "Boosts vocal clarity in calls and audio",
+                                icon = Icons.Rounded.RecordVoiceOver,
+                                checked = extState.vocalEnhancementEnabled,
+                                enabled = canModify,
+                                tokens = tokens,
+                                onCheckedChange = {
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.setVocalEnhancement(context, normalizedAddr, it)
                                     }
                                 }
                             )
@@ -458,21 +482,21 @@ fun T310ExtendedControlsCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-//                                Box(
-//                                    modifier = Modifier
-//                                        .clip(RoundedCornerShape(10.dp))
-//                                        .background(tokens.accentEmeraldGlassFill)
-//                                        .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
-//                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-//                                )
-//                                {
-////                                    Text(
-////                                        text = "${extState.connectedHostDevices.size} connected",
-////                                        style = MaterialTheme.typography.labelMedium,
-////                                        fontWeight = FontWeight.Bold,
-////                                        color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-////                                    )
-//                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.accentEmeraldGlassFill)
+                                        .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                                {
+                                    Text(
+                                        text = "${extState.connectedHostDevices.size} Paired",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                    )
+                                }
 
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -579,7 +603,7 @@ fun T310ExtendedControlsCard(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .graphicsLayer {
-                                            rotationZ = 10f
+                                            rotationZ = 8f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -624,7 +648,7 @@ fun T310ExtendedControlsCard(
                                         .size(18.dp)
                                         .graphicsLayer {
                                             scaleX = -1f
-                                            rotationZ = -10f
+                                            rotationZ = -8f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -685,11 +709,22 @@ fun T310ExtendedControlsCard(
         }
     }
 
-    // Connected Devices Modal (device names only; no delete command confirmed in logs)
+    // Connected Devices Modal (supports removing non-current paired host device with confirmation)
     if (showConnectedDevicesModal) {
         ConnectedDevicesModal(
-            deviceNames = extState.connectedHostDevices.map { it.name },
+            devices = extState.connectedHostDevices,
+            isLoading = extState.isDeviceInfoLoading,
+            isUpdating = extState.isUpdating,
+            pendingActionLabel = extState.pendingActionLabel,
+            lastError = extState.lastError,
+            canModify = canModify,
+            interactive = controlsInteractive,
             tokens = tokens,
+            onDeleteDevice = { target ->
+                if (controlsInteractive) {
+                    EarbudRfcommController.deleteConnectedHostDevice(context, normalizedAddr, target)
+                }
+            },
             onDismiss = { showConnectedDevicesModal = false }
         )
     }
@@ -752,10 +787,27 @@ fun T310ExtendedControlsCard(
 
 @Composable
 private fun ConnectedDevicesModal(
-    deviceNames: List<String>,
+    devices: List<ConnectedHostDevice>,
+    isLoading: Boolean,
+    isUpdating: Boolean,
+    pendingActionLabel: String?,
+    lastError: String?,
+    canModify: Boolean,
+    interactive: Boolean,
     tokens: SpatialGlassTokens,
+    onDeleteDevice: (ConnectedHostDevice) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+    var devicePendingDelete by remember { mutableStateOf<ConnectedHostDevice?>(null) }
+
+    LaunchedEffect(canModify, devices, isLoading) {
+        val target = devicePendingDelete ?: return@LaunchedEffect
+        if (!canModify || (!isLoading && devices.none { it.rawMacHex == target.rawMacHex && it.name == target.name })) {
+            devicePendingDelete = null
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -791,18 +843,32 @@ private fun ConnectedDevicesModal(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(
-                                text = "Connected Devices",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "Dual Connection",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Connected Devices",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = tokens.textPrimary
+                                )
+                                Text(
+                                    text = "Dual Connection",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+
+                            AnimatedVisibility(visible = isUpdating || isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = accentColor
+                                )
+                            }
                         }
 
                         Box(
@@ -811,13 +877,14 @@ private fun ConnectedDevicesModal(
                                 .size(32.dp)
                                 .clip(CircleShape)
                                 .background(tokens.glassRecessedWell)
+                                .border(1.dp, tokens.glassBorderOuter, CircleShape)
                                 .spatialGlassClickable(onClick = onDismiss)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Close",
                                 tint = tokens.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -829,7 +896,7 @@ private fun ConnectedDevicesModal(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (deviceNames.isEmpty()) {
+                        if (devices.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -839,13 +906,17 @@ private fun ConnectedDevicesModal(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text(
-                                    text = "No connected devices reported",
+                                    text = if (isLoading) {
+                                        "Loading connected devices..."
+                                    } else {
+                                        "No connected devices reported"
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tokens.textSecondary
                                 )
                             }
                         } else {
-                            deviceNames.forEach { name ->
+                            devices.forEach { device ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -853,17 +924,172 @@ private fun ConnectedDevicesModal(
                                         .background(tokens.glassRecessedWell)
                                         .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = name,
+                                        text = device.name,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = tokens.textPrimary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+
+                                    if (device.isCurrentDevice) {
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(tokens.accentEmeraldGlassFill)
+                                                .border(
+                                                    1.dp,
+                                                    tokens.accentEmeraldGlassBorder,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "This device",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor
+                                            )
+                                        }
+                                    } else if (device.rawMacHex.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .alpha(if (canModify) 1f else 0.45f)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                                                    shape = CircleShape
+                                                )
+                                                .spatialGlassClickable(enabled = canModify) {
+                                                    if (interactive) {
+                                                        devicePendingDelete = device
+                                                    }
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = "Remove ${device.name}",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                        }
+                    }
+
+                    lastError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val targetToDelete = devicePendingDelete
+    if (targetToDelete != null) {
+        Dialog(
+            onDismissRequest = { devicePendingDelete = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .optionalBackdropBlur(16.dp)
+                        .background(tokens.modalScrimColor)
+                        .spatialGlassClickable(onClick = { devicePendingDelete = null })
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 24.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp, isModal = true)
+                        .padding(20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "Remove Device?",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = tokens.textPrimary
+                        )
+
+                        Text(
+                            text = "\"${targetToDelete.name}\" will be removed from the earbuds' device list.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.glassRecessedWell)
+                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(14.dp))
+                                    .spatialGlassClickable(onClick = { devicePendingDelete = null })
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.error)
+                                    .spatialGlassClickable(enabled = canModify) {
+                                        if (interactive) {
+                                            onDeleteDevice(targetToDelete)
+                                            devicePendingDelete = null
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Remove",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
                             }
                         }
                     }

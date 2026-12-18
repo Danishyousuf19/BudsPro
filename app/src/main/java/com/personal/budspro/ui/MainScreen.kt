@@ -1413,6 +1413,11 @@ private fun NoiseControlStudioCard(
                             listOf(AncMode.ANC_LOW, AncMode.ANC_MEDIUM, AncMode.ANC_HIGH).forEach { level ->
                                 val isLevelSelected = currentMode == level
                                 val levelShape = RoundedCornerShape(11.dp)
+                                val levelAccent = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                val levelTextColor by animateColorAsState(
+                                    targetValue = if (isLevelSelected) levelAccent else tokens.textSecondary,
+                                    label = "anc_depth_text"
+                                )
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
@@ -1422,16 +1427,10 @@ private fun NoiseControlStudioCard(
                                             if (isLevelSelected) tokens.accentEmeraldGlassFill
                                             else Color.Transparent
                                         )
-                                        .then(
-                                            if (isLevelSelected) {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    tokens.accentEmeraldGlassBorder,
-                                                    levelShape
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
+                                        .border(
+                                            1.dp,
+                                            if (isLevelSelected) tokens.accentEmeraldGlassBorder else Color.Transparent,
+                                            levelShape
                                         )
                                         .spatialGlassClickable { onSelectMode(level) }
                                         .padding(vertical = 8.dp)
@@ -1440,11 +1439,7 @@ private fun NoiseControlStudioCard(
                                         text = level.label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isLevelSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        color = if (isLevelSelected) {
-                                            if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                        } else {
-                                            tokens.textSecondary
-                                        }
+                                        color = levelTextColor
                                     )
                                 }
                             }
@@ -1465,44 +1460,42 @@ private fun AncPrimaryPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
     val contentColor by animateColorAsState(
-        targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
+        targetValue = if (selected) accentColor else tokens.textSecondary,
         label = "anc_pill_tint"
     )
     val pillShape = RoundedCornerShape(13.dp)
+
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) tokens.accentEmeraldGlassFill else Color.Transparent,
+        label = "anc_pill_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) tokens.accentEmeraldGlassBorder else Color.Transparent,
+        label = "anc_pill_border"
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .then(
-                if (selected) {
-                    Modifier.spatialGlassElevatedPill(
-                        tokens = tokens,
-                        shape = pillShape,
-                        cornerRadiusForSpecular = 13.dp
-                    )
-                } else {
-                    Modifier.clip(pillShape)
-                }
-            )
+            .clip(pillShape)
+            .background(containerColor)
+            .border(1.dp, borderColor, pillShape)
             .spatialGlassClickable { onClick() }
             .padding(vertical = 10.dp, horizontal = 6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) {
-                if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-            } else {
-                contentColor
-            },
+            tint = contentColor,
             modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
