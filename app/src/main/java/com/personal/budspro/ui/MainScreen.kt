@@ -50,15 +50,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NoiseControlOff
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
@@ -325,17 +326,6 @@ fun MainScreen() {
         }
     }
 
-    val activeDeviceNoun = remember(activeDeviceTelemetry) {
-        if (!activeDeviceTelemetry.isConnected) {
-            "earbuds"
-        } else {
-            when (activeDeviceTelemetry.deviceType) {
-                AudioDeviceType.HEADPHONES -> "headphones"
-                AudioDeviceType.SPEAKER -> "speaker"
-                AudioDeviceType.TWS_EARBUDS -> "earbuds"
-            }
-        }
-    }
 
     val allGranted = bluetoothGranted && overlayGranted && batteryOptIgnored
 
@@ -400,7 +390,9 @@ fun MainScreen() {
                         }
                     }
 
-                    // Top-right Controls: Target Devices + Popup Appearance + Dark / Light Mode
+                    val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
+
+                    // Top-right Controls: Find My Earbuds + Popup Appearance + Dark / Light Mode
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -415,14 +407,19 @@ fun MainScreen() {
                                     cornerRadiusForSpecular = 18.dp
                                 )
                                 .spatialGlassClickable {
-                                    openDevicePicker()
+                                    findTargetAddress = activeDeviceTelemetry.address.ifBlank {
+                                        connectedDevices.firstOrNull {
+                                            it.address.equals(config.selectedDeviceAddress, ignoreCase = true)
+                                        }?.address ?: connectedDevices.firstOrNull()?.address.orEmpty()
+                                    }
+                                    showFindBudsDialog = true
                                 }
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Bluetooth,
-                                contentDescription = "Target Devices",
-                                tint = if (!config.selectedDeviceAddress.isNullOrBlank()) {
-                                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = "Find My Earbuds",
+                                tint = if (anyRinging) {
+                                    tokens.dangerRed
                                 } else {
                                     tokens.textPrimary
                                 },
@@ -557,9 +554,13 @@ fun MainScreen() {
                                     }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = Icons.Rounded.Bluetooth,
                                     contentDescription = "Select Paired Devices",
-                                    tint = tokens.textPrimary,
+                                    tint = if (!config.selectedDeviceAddress.isNullOrBlank()) {
+                                        if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                    } else {
+                                        tokens.textPrimary
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -646,94 +647,7 @@ fun MainScreen() {
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 5. FIND MY EARBUDS ACTION CARD
-                val canFind = activeDeviceTelemetry.isConnected
-                val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(if (anyRinging) tokens.dangerGlassFill else tokens.glassRecessedWell)
-                                    .border(
-                                        1.dp,
-                                        if (anyRinging) tokens.dangerGlassBorder else tokens.glassBorderOuter,
-                                        CircleShape
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = null,
-                                    tint = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            Column {
-                                Text(
-                                    text = "Find My $activeDeviceNoun",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = if (anyRinging) "Ringing locator chirp..." else "Plays locator sound through $activeDeviceNoun",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        val actionShape = RoundedCornerShape(14.dp)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .graphicsLayer { alpha = if (canFind || anyRinging) 1f else 0.5f }
-                                .clip(actionShape)
-                                .background(if (anyRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill)
-                                .border(
-                                    1.dp,
-                                    if (anyRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder,
-                                    actionShape
-                                )
-                                .spatialGlassClickable(enabled = canFind || anyRinging) {
-                                    findTargetAddress = activeDeviceTelemetry.address.ifBlank {
-                                        connectedDevices.firstOrNull {
-                                            it.address.equals(config.selectedDeviceAddress, ignoreCase = true)
-                                        }?.address ?: connectedDevices.firstOrNull()?.address.orEmpty()
-                                    }
-                                    showFindBudsDialog = true
-                                }
-                                .padding(horizontal = 14.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                text = if (anyRinging) "Stop" else "Find",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (anyRinging) tokens.dangerRed else if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                            )
-                        }
-                    }
-                }
 
                 // 6. PERMISSIONS NEEDED CARD (ONLY SHOWN IF PERMISSIONS NEEDED)
                 if (!allGranted) {
@@ -868,25 +782,47 @@ fun MainScreen() {
                                 )
                             }
 
-                            if (!config.selectedDeviceAddress.isNullOrBlank()) {
-                                val anyShape = RoundedCornerShape(12.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (!config.selectedDeviceAddress.isNullOrBlank()) {
+                                    val anyShape = RoundedCornerShape(12.dp)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(anyShape)
+                                            .background(tokens.glassRecessedWell)
+                                            .border(1.dp, tokens.glassBorderOuter, anyShape)
+                                            .spatialGlassClickable {
+                                                repo.saveSelectedDevice(null, null)
+                                                config = repo.load()
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "Any",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                }
+
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .clip(anyShape)
+                                        .size(32.dp)
+                                        .clip(CircleShape)
                                         .background(tokens.glassRecessedWell)
-                                        .border(1.dp, tokens.glassBorderOuter, anyShape)
-                                        .spatialGlassClickable {
-                                            repo.saveSelectedDevice(null, null)
-                                            config = repo.load()
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                        .spatialGlassClickable { showDevicePicker = false }
                                 ) {
-                                    Text(
-                                        text = "Any",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = tokens.textSecondary
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close",
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -994,25 +930,7 @@ fun MainScreen() {
                             }
                         }
 
-                        val closeShape = RoundedCornerShape(16.dp)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = closeShape,
-                                    cornerRadiusForSpecular = 16.dp
-                                )
-                                .spatialGlassClickable { showDevicePicker = false }
-                        ) {
-                            Text(
-                                text = "Close",
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                        }
+
                     }
                 }
             }
@@ -1052,44 +970,68 @@ fun MainScreen() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Popup Appearance Studio",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "Floating connection sheet customization",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(11.dp))
+                                    .size(32.dp)
+                                    .clip(CircleShape)
                                     .background(tokens.glassRecessedWell)
-                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                    .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                    .spatialGlassClickable { showPopupAppearanceDialog = false }
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = null,
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close",
                                     tint = tokens.textPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Popup Appearance Studio",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = "Floating connection sheet customization",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.textSecondary
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
 
                         // Popup Customization Sliders
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             MaterialStudioSlider(
                                 label = "Popup Width",
                                 valueText = "${(widthPercent * 100).roundToInt()}%",
@@ -1247,25 +1189,7 @@ fun MainScreen() {
                             }
                         }
 
-                        val closeShape = RoundedCornerShape(16.dp)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = closeShape,
-                                    cornerRadiusForSpecular = 16.dp
-                                )
-                                .spatialGlassClickable { showPopupAppearanceDialog = false }
-                        ) {
-                            Text(
-                                text = "Close",
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                        }
+
                     }
                 }
             }
@@ -1651,7 +1575,7 @@ private fun MaterialStudioSlider(
         colors = listOf(tokens.accentEmerald, tokens.accentEmeraldHighlight)
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1660,23 +1584,23 @@ private fun MaterialStudioSlider(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.textSecondary
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(tokens.glassRecessedWell)
-                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .border(0.5.dp, tokens.glassBorderOuter, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = valueText,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFeatureSettings = "tnum"
                     ),
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                 )
             }
         }
@@ -1692,11 +1616,11 @@ private fun MaterialStudioSlider(
             thumb = {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .spatialGlassElevatedPill(
                             tokens = tokens,
                             shape = CircleShape,
-                            cornerRadiusForSpecular = 10.dp
+                            cornerRadiusForSpecular = 9.dp
                         )
                 )
             },
@@ -1706,7 +1630,7 @@ private fun MaterialStudioSlider(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(5.dp)
                         .clip(CircleShape)
                         .background(tokens.glassRecessedWell)
                         .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
@@ -1714,7 +1638,7 @@ private fun MaterialStudioSlider(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fraction)
-                            .height(6.dp)
+                            .height(5.dp)
                             .clip(CircleShape)
                             .background(activeBrush)
                     )

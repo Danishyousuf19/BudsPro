@@ -39,6 +39,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -60,30 +61,92 @@ enum class AncMode(val bitmask: Int, val label: String) {
     }
 }
 
+enum class HoldCycleMode(val bitmask: Int, val label: String) {
+    NORMAL(0x01, "Normal"),
+    TRANSPARENCY(0x02, "Transparency"),
+    NOISE_CANCELLATION(0x08, "Noise Cancellation");
+
+    companion object {
+        // Verified from log: 0x0B = 0x01 (Normal) | 0x02 (Transparency) | 0x08 (ANC-Deep)
+        const val DEFAULT_MASK: Int = 0x0B
+        const val KNOWN_MASK: Int = 0x01 or 0x02 or 0x08
+
+        fun fromMask(mask: Int): Set<HoldCycleMode> =
+            entries.filter { (mask and it.bitmask) != 0 }.toSet()
+
+        fun toMask(modes: Set<HoldCycleMode>, preserveExtraBitsFrom: Int = 0): Int {
+            val extraBits = preserveExtraBitsFrom and KNOWN_MASK.inv()
+            val selectedBits = modes.fold(0) { acc, m -> acc or m.bitmask }
+            return extraBits or selectedBits
+        }
+
+        fun formatMask(mask: Int): String {
+            val active = entries.filter { (mask and it.bitmask) != 0 }.map { it.label }
+            return if (active.isEmpty()) "None" else active.joinToString(" • ")
+        }
+    }
+}
+
 enum class EqualizerPreset(val id: Int, val label: String) {
-    RECOMMENDED(0, "Recommended"),
-    CLEAR_VOCALS(1, "Clear Vocals"),
-    NATURE_BALANCE(2, "Nature Balance"),
-    CLEAR_BASS(3, "Clear Bass");
+    RECOMMENDED(0, "Recommended"),//#natual balance
+    NATURE_BALANCE(1, "Bass Boost"),
+    CLEAR_VOCALS(2, "Clear Vocals"),
+    CLEAR_BASS(3, "Clear Bass");//clear bass
 
     companion object {
         fun fromId(id: Int): EqualizerPreset? = entries.firstOrNull { it.id == id }
     }
 }
 
+enum class TouchGestureSlot(val typeCode: Byte, val label: String) {
+    DOUBLE_TAP(0x02, "Double Tap"),
+    TRIPLE_TAP(0x03, "Triple Tap"),
+    LONG_PRESS(0x04, "Touch & Hold");
+
+    companion object {
+        fun fromTypeCode(code: Int): TouchGestureSlot? =
+            entries.firstOrNull { (it.typeCode.toInt() and 0xFF) == (code and 0xFF) }
+    }
+}
+
 enum class TouchGestureAction(val code: Byte, val label: String) {
     NONE(0x00, "None"),
     PLAY_PAUSE(0x01, "Play / Pause"),
-    NEXT_TRACK(0x02, "Next Track"),
-    PREV_TRACK(0x03, "Previous Track"),
-    VOICE_ASSISTANT(0x04, "Voice Assistant"),
-    ANC_CYCLE(0x08, "ANC Cycle"),
+    VOICE_ASSISTANT(0x03, "Voice Assistant"),
+    PREV_TRACK(0x05, "Previous Track"),
+    NEXT_TRACK(0x06, "Next Track"),
+    ANC_CYCLE(0x08, "Switch Noise Control"),
     VOLUME_UP(0x0B, "Volume Up"),
-    VOLUME_DOWN(0x0C, "Volume Down");
+    VOLUME_DOWN(0x0C, "Volume Down"),
+    GAME_MODE(0x11, "Game Mode");
 
     companion object {
         fun fromCode(code: Int): TouchGestureAction? =
             entries.firstOrNull { (it.code.toInt() and 0xFF) == (code and 0xFF) }
+
+        fun actionsForSlot(slot: TouchGestureSlot): List<TouchGestureAction> = when (slot) {
+            TouchGestureSlot.DOUBLE_TAP -> listOf(
+                PLAY_PAUSE,
+                NEXT_TRACK,
+                VOICE_ASSISTANT,
+                NONE
+            )
+            TouchGestureSlot.TRIPLE_TAP -> listOf(
+                PREV_TRACK,
+                NEXT_TRACK,
+                VOICE_ASSISTANT,
+                VOLUME_UP,
+                VOLUME_DOWN,
+                GAME_MODE,
+                NONE
+            )
+            TouchGestureSlot.LONG_PRESS -> listOf(
+                ANC_CYCLE,
+                VOICE_ASSISTANT,
+                GAME_MODE,
+                NONE
+            )
+        }
     }
 }
 
@@ -93,7 +156,65 @@ data class EarbudGestureConfig(
     val leftLongPress: TouchGestureAction = TouchGestureAction.ANC_CYCLE,
     val rightDoubleTap: TouchGestureAction = TouchGestureAction.PLAY_PAUSE,
     val rightTripleTap: TouchGestureAction = TouchGestureAction.VOLUME_UP,
-    val rightLongPress: TouchGestureAction = TouchGestureAction.ANC_CYCLE
+    val rightLongPress: TouchGestureAction = TouchGestureAction.ANC_CYCLE,
+    val leftDoubleTapRaw: Int? = null,
+    val leftTripleTapRaw: Int? = null,
+    val leftLongPressRaw: Int? = null,
+    val rightDoubleTapRaw: Int? = null,
+    val rightTripleTapRaw: Int? = null,
+    val rightLongPressRaw: Int? = null
+) {
+    fun actionFor(isLeft: Boolean, slot: TouchGestureSlot): TouchGestureAction = when {
+        isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> leftDoubleTap
+        isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> leftTripleTap
+        isLeft && slot == TouchGestureSlot.LONG_PRESS -> leftLongPress
+        !isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> rightDoubleTap
+        !isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> rightTripleTap
+        else -> rightLongPress
+    }
+
+    fun rawCodeFor(isLeft: Boolean, slot: TouchGestureSlot): Int? = when {
+        isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> leftDoubleTapRaw
+        isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> leftTripleTapRaw
+        isLeft && slot == TouchGestureSlot.LONG_PRESS -> leftLongPressRaw
+        !isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> rightDoubleTapRaw
+        !isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> rightTripleTapRaw
+        else -> rightLongPressRaw
+    }
+
+    fun effectiveCode(isLeft: Boolean, slot: TouchGestureSlot): Byte =
+        (rawCodeFor(isLeft, slot) ?: (actionFor(isLeft, slot).code.toInt() and 0xFF)).toByte()
+
+    fun displayLabel(isLeft: Boolean, slot: TouchGestureSlot): String {
+        val raw = rawCodeFor(isLeft, slot)
+        val known = if (raw != null) TouchGestureAction.fromCode(raw) else actionFor(isLeft, slot)
+        return known?.label ?: "Custom (0x%02X)".format(raw ?: 0)
+    }
+
+    fun withBinding(
+        isLeft: Boolean,
+        slot: TouchGestureSlot,
+        action: TouchGestureAction
+    ): EarbudGestureConfig = when {
+        isLeft && slot == TouchGestureSlot.DOUBLE_TAP ->
+            copy(leftDoubleTap = action, leftDoubleTapRaw = null)
+        isLeft && slot == TouchGestureSlot.TRIPLE_TAP ->
+            copy(leftTripleTap = action, leftTripleTapRaw = null)
+        isLeft && slot == TouchGestureSlot.LONG_PRESS ->
+            copy(leftLongPress = action, leftLongPressRaw = null)
+        !isLeft && slot == TouchGestureSlot.DOUBLE_TAP ->
+            copy(rightDoubleTap = action, rightDoubleTapRaw = null)
+        !isLeft && slot == TouchGestureSlot.TRIPLE_TAP ->
+            copy(rightTripleTap = action, rightTripleTapRaw = null)
+        else ->
+            copy(rightLongPress = action, rightLongPressRaw = null)
+    }
+}
+
+data class ConnectedHostDevice(
+    val name: String,
+    val rawMacHex: String = "",
+    val stateFlagsHex: String = ""
 )
 
 data class BudsExtendedState(
@@ -108,6 +229,7 @@ data class BudsExtendedState(
     val supportsDualConnection: Boolean = false,
     val supportsEq: Boolean = false,
     val supportsGestures: Boolean = false,
+    val supportsHoldCycle: Boolean = false,
     val lowLatencyEnabled: Boolean = false,
     val windNoiseReductionEnabled: Boolean = false,
     val spatial3dAudioEnabled: Boolean = false,
@@ -117,13 +239,19 @@ data class BudsExtendedState(
     val eqPreset: Int? = null,
     val eqPresetLabel: String? = null,
     val gestures: EarbudGestureConfig = EarbudGestureConfig(),
+    val holdCycleMask: Int = HoldCycleMode.DEFAULT_MASK,
     val lastAckStatus: String = "",
     val lastSyncedAtMs: Long = 0L,
     val isSyncing: Boolean = false,
     val isSynced: Boolean = false,
     val isUpdating: Boolean = false,
     val pendingActionLabel: String? = null,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val firmwareVersion: String = "",
+    val audioCodecCode: Int? = null,
+    val connectedHostDevices: List<ConnectedHostDevice> = emptyList(),
+    val isDeviceInfoLoading: Boolean = false,
+    val deviceInfoUpdatedAtMs: Long = 0L
 )
 
 data class LiveBudsTelemetry(
@@ -165,6 +293,7 @@ object EarbudRfcommController {
     private const val METADATA_UNTETHERED_CASE_CHARGING = 15
 
     private const val FEATURE_LOW_LATENCY: Byte = 0x06
+    private const val FEATURE_DUAL_CONNECTION: Byte = 0x11
     private const val FEATURE_WIND_NOISE_REDUCTION: Byte = 0x1A
     private const val FEATURE_3D_AUDIO: Byte = 0x1B
     private const val FEATURE_BASS_BOOST: Byte = 0x1D
@@ -196,24 +325,30 @@ object EarbudRfcommController {
 
     private val activeSockets = ConcurrentHashMap<String, BluetoothSocket>()
     private val activeStreams = ConcurrentHashMap<String, OutputStream>()
+    private val socketWriteLocks = ConcurrentHashMap<String, Mutex>()
     private val sessionTelemetry = ConcurrentHashMap<String, LiveBudsTelemetry>()
     private val deviceAncModes = ConcurrentHashMap<String, AncMode>()
     private val deviceAncSupported = ConcurrentHashMap<String, Boolean>()
+
     private data class LiveExtSyncProgress(
         @Volatile var isSyncing: Boolean = false,
         @Volatile var queriesSentAtMs: Long = 0L,
         @Volatile var hasPid: Boolean = false,
         @Volatile var hasStatus: Boolean = false,
         @Volatile var hasEq: Boolean = false,
-        @Volatile var hasGestures: Boolean = false
+        @Volatile var hasGestures: Boolean = false,
+        @Volatile var hasHoldCycle: Boolean = false
     )
 
     private data class PendingCommandAck(
+        val key: String,
         val cmdGroup: Int,
         val expectedAckCmdId: Int,
         val expectedSeq: Int,
         val requireReadbackCmdGroup: Int? = null,
         val requireReadbackCmdId: Int? = null,
+        val expectedReadbackSeq: Int? = null,
+        val requireReadbackSubType: Int? = null,
         val deferred: CompletableDeferred<Boolean> = CompletableDeferred()
     ) {
         @Volatile var ackOk: Boolean = false
@@ -225,7 +360,7 @@ object EarbudRfcommController {
     private val ancErrors = ConcurrentHashMap<String, String>()
     private val extendedDeviceStates = ConcurrentHashMap<String, BudsExtendedState>()
     private val liveExtSyncProgress = ConcurrentHashMap<String, LiveExtSyncProgress>()
-    private val pendingCommandAcks = ConcurrentHashMap<String, PendingCommandAck>()
+    private val pendingCommandAcks = ConcurrentHashMap<String, CopyOnWriteArrayList<PendingCommandAck>>()
 
     private val _connectedDevices = MutableStateFlow<List<LiveBudsTelemetry>>(emptyList())
     val connectedDevices: StateFlow<List<LiveBudsTelemetry>> = _connectedDevices.asStateFlow()
@@ -236,8 +371,8 @@ object EarbudRfcommController {
     private val _isFetching = MutableStateFlow(false)
     val isFetching: StateFlow<Boolean> = _isFetching.asStateFlow()
 
-    private val _extendedStates = MutableStateFlow<Map<String, BudsExtendedState>>(emptyMap())
-    val extendedStates: StateFlow<Map<String, BudsExtendedState>> = _extendedStates.asStateFlow()
+    private val _extendedStates = MutableStateFlow(emptyMap<String, BudsExtendedState>())
+    val extendedStates = _extendedStates.asStateFlow()
 
     private fun ByteArray.toHex(len: Int = this.size): String =
         take(len).joinToString(" ") { "%02X".format(it) }
@@ -245,6 +380,31 @@ object EarbudRfcommController {
     private fun normAddr(address: String): String = address.trim().uppercase()
 
     private fun nextExtSeq(): Byte = (seqCounter.getAndIncrement() and 0xFF).toByte()
+
+    private fun writeLockFor(address: String): Mutex =
+        socketWriteLocks.computeIfAbsent(normAddr(address)) { Mutex() }
+
+    private fun registerPendingAck(pending: PendingCommandAck) {
+        pendingCommandAcks.computeIfAbsent(pending.key) { CopyOnWriteArrayList() }.add(pending)
+    }
+
+    private fun unregisterPendingAck(pending: PendingCommandAck) {
+        pendingCommandAcks[pending.key]?.let { list ->
+            list.remove(pending)
+            if (list.isEmpty()) pendingCommandAcks.remove(pending.key, list)
+        }
+    }
+
+    private fun failAllPendingAcks(key: String? = null) {
+        if (key != null) {
+            pendingCommandAcks.remove(key)?.forEach { it.deferred.complete(false) }
+        } else {
+            pendingCommandAcks.values.forEach { list ->
+                list.forEach { it.deferred.complete(false) }
+            }
+            pendingCommandAcks.clear()
+        }
+    }
 
     fun onDeviceDisconnected(address: String?) {
         if (!address.isNullOrBlank()) {
@@ -256,7 +416,7 @@ object EarbudRfcommController {
             fetchingAddresses.remove(address)
             ancUpdatingAddresses.remove(key)
             ancErrors.remove(key)
-            pendingCommandAcks.remove(key)?.deferred?.complete(false)
+            failAllPendingAcks(key)
             resetLiveExtSync(address)
         } else {
             closeAllSockets()
@@ -266,8 +426,7 @@ object EarbudRfcommController {
             fetchingAddresses.clear()
             ancUpdatingAddresses.clear()
             ancErrors.clear()
-            pendingCommandAcks.values.forEach { it.deferred.complete(false) }
-            pendingCommandAcks.clear()
+            failAllPendingAcks()
             resetAllLiveExtSync()
         }
         FastPairBatteryRepository.clear()
@@ -344,12 +503,17 @@ object EarbudRfcommController {
                 try {
                     val existingOut = activeStreams[targetOnlyAddress]
                     if (existingOut != null) {
+                        val lock = writeLockFor(targetOnlyAddress)
                         runCatching {
-                            existingOut.write(TX_QUERY_BATTERY)
-                            existingOut.flush()
-                            delay(90L)
-                            existingOut.write(TX_QUERY_ANC)
-                            existingOut.flush()
+                            lock.withLock {
+                                existingOut.write(TX_QUERY_BATTERY)
+                                existingOut.flush()
+                            }
+                            delay(80L)
+                            lock.withLock {
+                                existingOut.write(TX_QUERY_ANC)
+                                existingOut.flush()
+                            }
                         }
                         delay(650L)
                     } else {
@@ -423,6 +587,8 @@ object EarbudRfcommController {
             ancMutex.withLock {
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
                 // Verified packet: AA 0A 00 00 04 04 [SEQ] 03 00 01 01 [MODE_BYTE]
                 val packet = byteArrayOf(
                     0xAA.toByte(),
@@ -439,28 +605,36 @@ object EarbudRfcommController {
                     (mode.bitmask and 0xFF).toByte()
                 )
                 val queryAnc = byteArrayOf(
-                    0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, 0x05, 0x02, 0x00, 0x01, 0x01
+                    0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, qSeq, 0x02, 0x00, 0x01, 0x01
                 )
 
                 val pending = PendingCommandAck(
+                    key = key,
                     cmdGroup = 0x04,
                     expectedAckCmdId = 0x84,
                     expectedSeq = seqInt,
                     requireReadbackCmdGroup = 0x0C,
-                    requireReadbackCmdId = 0x81
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt,
+                    requireReadbackSubType = 0x01
                 )
-                pendingCommandAcks[key] = pending
+                registerPendingAck(pending)
 
                 var sent = false
                 val existingOut = activeStreams[targetAddress]
                 val existingSocket = activeSockets[targetAddress]
                 if (existingOut != null && existingSocket?.isConnected == true) {
+                    val lock = writeLockFor(key)
                     sent = runCatching {
-                        existingOut.write(packet)
-                        existingOut.flush()
-                        delay(90L)
-                        existingOut.write(queryAnc)
-                        existingOut.flush()
+                        lock.withLock {
+                            existingOut.write(packet)
+                            existingOut.flush()
+                        }
+                        delay(80L)
+                        lock.withLock {
+                            existingOut.write(queryAnc)
+                            existingOut.flush()
+                        }
                         Log.d(DEBUG_TAG, "ANC_TX[$targetAddress] hex=${packet.toHex()}")
                         true
                     }.getOrDefault(false)
@@ -525,7 +699,7 @@ object EarbudRfcommController {
                 } else {
                     false
                 }
-                pendingCommandAcks.remove(key, pending)
+                unregisterPendingAck(pending)
                 ancUpdatingAddresses.remove(key)
 
                 if (confirmed) {
@@ -595,6 +769,7 @@ object EarbudRfcommController {
         closeAllSockets()
         sessionTelemetry.clear()
         deviceAncSupported.clear()
+        failAllPendingAcks()
         resetAllLiveExtSync()
         FastPairBatteryRepository.clear()
         _connectedDevices.value = emptyList()
@@ -623,6 +798,7 @@ object EarbudRfcommController {
             closeAllSockets()
             sessionTelemetry.clear()
             deviceAncSupported.clear()
+            failAllPendingAcks()
             resetAllLiveExtSync()
             _connectedDevices.value = emptyList()
             _telemetry.value = LiveBudsTelemetry()
@@ -638,6 +814,7 @@ object EarbudRfcommController {
             closeAllSockets()
             sessionTelemetry.clear()
             deviceAncSupported.clear()
+            failAllPendingAcks()
             resetAllLiveExtSync()
             _connectedDevices.value = emptyList()
             _telemetry.value = LiveBudsTelemetry()
@@ -673,7 +850,7 @@ object EarbudRfcommController {
                     }
                 }
             }
-            delay(1500L)
+            delay(1000L)
             targetDevices.forEach { fetchingAddresses.remove(it.address) }
             publishSnapshot(connectedBonded, preferredAddress)
         } else {
@@ -802,29 +979,47 @@ object EarbudRfcommController {
         }
         activeSockets[addr] = socket
 
+        var writerJob: Job? = null
         try {
             runCatching {
                 val out = socket.outputStream
+                val input: InputStream = socket.inputStream
                 activeStreams[addr] = out
 
-                val sequence = listOf(
+                val coreBase = listOf(
                     TX_HANDSHAKE,
                     TX_QUERY_CMDS,
                     TX_REGISTER_NOTIF,
                     TX_QUERY_BATTERY,
                     TX_QUERY_ANC
-                ) + buildExtendedQueryPackets()
+                )
+                val coreExt = buildExtendedQueryPackets()
+                val deviceInfoPkts = buildDeviceInfoQueryPackets()
+                val sequence = coreBase + coreExt + deviceInfoPkts
+                val mainExtLastIndex = coreBase.size + coreExt.size - 1
 
-                for (pkt in sequence) {
-                    if (!socket.isConnected || !isForegroundActive) break
-                    out.write(pkt)
-                    out.flush()
-                    delay(140L)
+                // Write concurrently so replies (especially 00 81) are read immediately with zero init stall
+                writerJob = scope.launch {
+                    val lock = writeLockFor(key)
+                    for ((idx, pkt) in sequence.withIndex()) {
+                        if (!currentCoroutineContext().isActive || !socket.isConnected || !isForegroundActive) {
+                            break
+                        }
+                        val wrote = lock.withLock {
+                            runCatching {
+                                out.write(pkt)
+                                out.flush()
+                                true
+                            }.getOrDefault(false)
+                        }
+                        if (!wrote) break
+                        if (idx == mainExtLastIndex) {
+                            markExtQueriesSent(key)
+                        }
+                        if (idx < sequence.lastIndex) delay(55L)
+                    }
                 }
 
-                markExtQueriesSent(key)
-
-                val input: InputStream = socket.inputStream
                 val readBuf = ByteArray(512)
                 var rxAcc = ByteArray(2048)
                 var rxLen = 0
@@ -855,13 +1050,15 @@ object EarbudRfcommController {
                         }
                     } else {
                         maybeCompleteLiveExtSync(key)
-                        delay(120L)
+                        val stillSyncing = liveExtSyncProgress[key]?.isSyncing == true
+                        delay(if (stillSyncing) 40L else 120L)
                     }
                 }
             }.onFailure { err ->
                 Log.d(DEBUG_TAG, "LIVE_RFCOMM_END[$devName]: ${err.message}")
             }
         } finally {
+            writerJob?.cancel()
             finishLiveExtSyncOnFailure(key)
             closeSocketFor(addr)
         }
@@ -957,14 +1154,15 @@ object EarbudRfcommController {
                     val isHandshakeMaskReply = (cmdGroup == 0x00 && cmdId == 0x81 && subId == 0x01)
                     val isDirectBatteryReply = (cmdGroup == 0x06 && cmdId == 0x81 && subId == 0xF0)
                     val isBatteryPushNotif = (cmdGroup == 0x04 && cmdId == 0x02 && status == 0x01)
-                    val isAncQueryReply = (cmdGroup == 0x0C && cmdId == 0x81 && subId == 0x05)
+                    // Distinguish active ANC mode reply (itemType 0x01) from Hold Cycle reply (itemType 0x02)
+                    val isAncQueryReply = (cmdGroup == 0x0C && cmdId == 0x81 && frameEnd >= i + 13 &&
+                            (data[i + 10].toInt() and 0xFF) == 0x01)
                     val isAncPushOrReply =
                         (cmdGroup == 0x04 && cmdId == 0x02 && status == 0x04) ||
                                 (cmdGroup == 0x04 && (cmdId == 0x03 || cmdId == 0x81 || cmdId == 0x84)) ||
                                 (cmdGroup == 0x0C && cmdId == 0x84)
 
                     if (isHandshakeMaskReply && status == 0x00 && frameEnd >= i + 12) {
-                        // Bit 12 (0x0C) in the supported-commands bitmask indicates ANC command group support
                         val cmdMaskByte1 = data[i + 11].toInt() and 0xFF
                         if ((cmdMaskByte1 and 0x10) != 0) {
                             if (deviceAncSupported.put(address, true) != true) {
@@ -1046,11 +1244,11 @@ object EarbudRfcommController {
                                 updated = true
                             }
                         }
-                    } else if (isAncQueryReply && status == 0x00 && frameEnd >= i + 13) {
-                        val mask = data[frameEnd - 1].toInt() and 0xFF
+                    } else if (isAncQueryReply && status == 0x00) {
+                        val mask = data[i + 12].toInt() and 0xFF
                         AncMode.fromBitmask(mask)?.let { parsedMode ->
                             if (deviceAncSupported.put(address, true) != true) {
-                                Log.d(DEBUG_TAG, "ANC_CAPABILITY_CONFIRMED[$devName] via 0C 81 05")
+                                Log.d(DEBUG_TAG, "ANC_CAPABILITY_CONFIRMED[$devName] via 0C 81 type=01")
                                 updated = true
                             }
                             if (ancMode != parsedMode) {
@@ -1115,7 +1313,18 @@ object EarbudRfcommController {
             0x09, 0x05, 0x06, 0x09, 0x11, 0x1A, 0x1B, 0x1D, 0x26, 0x28
         ),
         byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x0F, 0x01, nextExtSeq(), 0x00, 0x00),
-        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x08, 0x01, nextExtSeq(), 0x00, 0x00)
+        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x08, 0x01, nextExtSeq(), 0x00, 0x00),
+        // Hold Cycle query verified from log: AA 09 00 00 0C 01 [seq] 02 00 02 01
+        byteArrayOf(0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, nextExtSeq(), 0x02, 0x00, 0x02, 0x01)
+    )
+
+    private fun buildDeviceInfoQueryPackets(): List<ByteArray> = listOf(
+        // 0x0112 Device list (0x8112)
+        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x12, 0x01, nextExtSeq(), 0x00, 0x00),
+        // 0x0105 Firmware version (0x8105)
+        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x05, 0x01, nextExtSeq(), 0x00, 0x00),
+        // 0x0114 Audio codec code (0x8114)
+        byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x14, 0x01, nextExtSeq(), 0x00, 0x00)
     )
 
     fun loadExtendedState(context: Context, address: String): BudsExtendedState {
@@ -1142,6 +1351,14 @@ object EarbudRfcommController {
             0 -> false
             else -> null
         }
+        val codecRaw = if (sp.contains("${prefix}codec_code")) {
+            sp.getInt("${prefix}codec_code", -1).takeIf { it >= 0 }
+        } else {
+            null
+        }
+
+        fun readRaw(name: String): Int? =
+            if (sp.contains("${prefix}$name")) sp.getInt("${prefix}$name", -1).takeIf { it >= 0 } else null
 
         val loaded = BudsExtendedState(
             address = key,
@@ -1155,6 +1372,7 @@ object EarbudRfcommController {
             supportsDualConnection = sp.getBoolean("${prefix}sup_dc", false),
             supportsEq = sp.getBoolean("${prefix}sup_eq", false),
             supportsGestures = sp.getBoolean("${prefix}sup_gest", false),
+            supportsHoldCycle = sp.getBoolean("${prefix}sup_hold_cycle", false),
             lowLatencyEnabled = sp.getBoolean("${prefix}low_latency", false),
             windNoiseReductionEnabled = sp.getBoolean("${prefix}wnr", false),
             spatial3dAudioEnabled = sp.getBoolean("${prefix}3d_audio", false),
@@ -1170,10 +1388,19 @@ object EarbudRfcommController {
                 leftLongPress = gestureFromName(sp.getString("${prefix}g_ll", null), TouchGestureAction.ANC_CYCLE),
                 rightDoubleTap = gestureFromName(sp.getString("${prefix}g_rd", null), TouchGestureAction.PLAY_PAUSE),
                 rightTripleTap = gestureFromName(sp.getString("${prefix}g_rt", null), TouchGestureAction.VOLUME_UP),
-                rightLongPress = gestureFromName(sp.getString("${prefix}g_rl", null), TouchGestureAction.ANC_CYCLE)
+                rightLongPress = gestureFromName(sp.getString("${prefix}g_rl", null), TouchGestureAction.ANC_CYCLE),
+                leftDoubleTapRaw = readRaw("g_ld_raw"),
+                leftTripleTapRaw = readRaw("g_lt_raw"),
+                leftLongPressRaw = readRaw("g_ll_raw"),
+                rightDoubleTapRaw = readRaw("g_rd_raw"),
+                rightTripleTapRaw = readRaw("g_rt_raw"),
+                rightLongPressRaw = readRaw("g_rl_raw")
             ),
+            holdCycleMask = sp.getInt("${prefix}hold_cycle_mask", HoldCycleMode.DEFAULT_MASK),
             lastAckStatus = sp.getString("${prefix}last_ack", "") ?: "",
-            lastSyncedAtMs = sp.getLong("${prefix}last_sync", 0L)
+            lastSyncedAtMs = sp.getLong("${prefix}last_sync", 0L),
+            firmwareVersion = sp.getString("${prefix}fw_ver", "") ?: "",
+            audioCodecCode = codecRaw
         )
 
         extendedDeviceStates[key] = loaded
@@ -1212,13 +1439,19 @@ object EarbudRfcommController {
     private fun startLiveExtSync(key: String) {
         if (key.isBlank()) return
         liveExtSyncProgress[key] = LiveExtSyncProgress(isSyncing = true)
-        val prev = extendedDeviceStates[key] ?: BudsExtendedState(address = key)
-        // Reset live-readable capabilities & states for this session so stale cached values are never shown as synced
-        extendedDeviceStates[key] = BudsExtendedState(
+        val prev = extendedDeviceStates[key]
+            ?: appContextRef?.let { loadExtendedState(it, key) }
+            ?: BudsExtendedState(address = key)
+        // Preserve verified capabilities & metadata so the UI doesn't flash empty on reopen;
+        // reset isProtocolSupported until the live 00 81 handshake confirms this connection (matching ANC).
+        extendedDeviceStates[key] = prev.copy(
             address = key,
-            voiceEnhancerEnabled = prev.voiceEnhancerEnabled,
+            isProtocolSupported = false,
+            connectedHostDevices = emptyList(),
+            isDeviceInfoLoading = false,
             isSyncing = true,
-            isSynced = false
+            isSynced = false,
+            lastError = null
         )
         _extendedStates.value = extendedDeviceStates.toMap()
     }
@@ -1233,10 +1466,12 @@ object EarbudRfcommController {
         if (key.isBlank()) return
         val progress = liveExtSyncProgress[key] ?: return
         if (!progress.isSyncing) return
-        val hasAnyLiveReply = progress.hasPid || progress.hasStatus || progress.hasEq || progress.hasGestures
-        val allMainRepliesReceived = progress.hasStatus && progress.hasEq && progress.hasGestures
+        val hasAnyLiveReply = progress.hasPid || progress.hasStatus || progress.hasEq ||
+                progress.hasGestures || progress.hasHoldCycle
+        val allMainRepliesReceived = progress.hasStatus && progress.hasEq &&
+                progress.hasGestures && progress.hasHoldCycle
         val timedOutAfterQueries = hasAnyLiveReply && progress.queriesSentAtMs > 0L &&
-                (System.currentTimeMillis() - progress.queriesSentAtMs) >= 1500L
+                (System.currentTimeMillis() - progress.queriesSentAtMs) >= 650L
         if (allMainRepliesReceived || timedOutAfterQueries) {
             progress.isSyncing = false
             updateExtendedState(appContextRef, key) {
@@ -1265,8 +1500,12 @@ object EarbudRfcommController {
         if (key.isBlank()) return
         liveExtSyncProgress.remove(key)
         extendedDeviceStates[key]?.let { prev ->
-            if (prev.isSyncing || prev.isSynced) {
-                extendedDeviceStates[key] = prev.copy(isSyncing = false, isSynced = false)
+            if (prev.isSyncing || prev.isSynced || prev.isDeviceInfoLoading) {
+                extendedDeviceStates[key] = prev.copy(
+                    isSyncing = false,
+                    isSynced = false,
+                    isDeviceInfoLoading = false
+                )
                 _extendedStates.value = extendedDeviceStates.toMap()
             }
         }
@@ -1277,8 +1516,12 @@ object EarbudRfcommController {
         var changed = false
         extendedDeviceStates.keys.forEach { key ->
             val prev = extendedDeviceStates[key]
-            if (prev != null && (prev.isSyncing || prev.isSynced)) {
-                extendedDeviceStates[key] = prev.copy(isSyncing = false, isSynced = false)
+            if (prev != null && (prev.isSyncing || prev.isSynced || prev.isDeviceInfoLoading)) {
+                extendedDeviceStates[key] = prev.copy(
+                    isSyncing = false,
+                    isSynced = false,
+                    isDeviceInfoLoading = false
+                )
                 changed = true
             }
         }
@@ -1293,9 +1536,12 @@ object EarbudRfcommController {
         appContextRef = context.applicationContext
         loadExtendedState(context, key)
 
-        // Avoid opening a colliding socket while the foreground monitor is already connecting/syncing
         val currentProgress = liveExtSyncProgress[key]
+        val hasLiveSocket = activeSockets.entries.any {
+            it.key.equals(key, ignoreCase = true) && it.value.isConnected
+        }
         if (isForegroundActive && (currentProgress?.isSyncing == true ||
+                    hasLiveSocket ||
                     fetchingAddresses.any { it.equals(key, ignoreCase = true) })
         ) {
             return
@@ -1310,19 +1556,19 @@ object EarbudRfcommController {
                     val hasLiveStream = activeStreams.entries.any { it.key.equals(key, ignoreCase = true) } &&
                             activeSockets.entries.any { it.key.equals(key, ignoreCase = true) && it.value.isConnected }
                     if (hasLiveStream) {
-                        // Wait briefly for the live foreground read loop to consume replies before falling back
-                        val waitEnd = System.currentTimeMillis() + 1600L
+                        val waitEnd = System.currentTimeMillis() + 1000L
                         while (System.currentTimeMillis() < waitEnd) {
                             maybeCompleteLiveExtSync(key)
                             if (liveExtSyncProgress[key]?.isSyncing == false) break
-                            delay(100L)
+                            delay(60L)
                         }
                     } else {
                         maybeCompleteLiveExtSync(key)
                     }
                     val progress = liveExtSyncProgress[key]
                     val hasAnyLiveReply = progress != null &&
-                            (progress.hasPid || progress.hasStatus || progress.hasEq || progress.hasGestures)
+                            (progress.hasPid || progress.hasStatus || progress.hasEq ||
+                                    progress.hasGestures || progress.hasHoldCycle)
                     if (hasAnyLiveReply && progress?.isSyncing == true) {
                         progress.isSyncing = false
                         updateExtendedState(context, key) {
@@ -1385,6 +1631,47 @@ object EarbudRfcommController {
         sendExtendedFeaturePacket(context, key, FEATURE_BASS_BOOST, enabled, "Bass Boost")
     }
 
+    fun setDualConnection(context: Context, address: String, enabled: Boolean) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+        if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+        sendExtendedFeaturePacket(context, key, FEATURE_DUAL_CONNECTION, enabled, "Dual-device connection")
+    }
+
+    fun refreshDeviceInfo(context: Context, address: String) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        appContextRef = context.applicationContext
+        val cur = extendedStateFor(key)
+        if (cur.isDeviceInfoLoading) return
+
+        updateExtendedState(context, key) {
+            it.copy(isDeviceInfoLoading = true)
+        }
+
+        scope.launch {
+            extMutex.withLock {
+                val packets = listOf(
+                    byteArrayOf(0xAA.toByte(), 0x07, 0x00, 0x00, 0x03, 0x01, nextExtSeq(), 0x00, 0x00)
+                ) + buildDeviceInfoQueryPackets()
+                val sent = writeExtendedPackets(context.applicationContext, key, packets)
+                if (sent) {
+                    val waitEnd = System.currentTimeMillis() + 900L
+                    while (System.currentTimeMillis() < waitEnd) {
+                        if (extendedDeviceStates[key]?.isDeviceInfoLoading == false) break
+                        delay(60L)
+                    }
+                }
+                if (extendedDeviceStates[key]?.isDeviceInfoLoading == true) {
+                    updateExtendedState(context, key) {
+                        it.copy(isDeviceInfoLoading = false)
+                    }
+                }
+            }
+        }
+    }
+
     fun setVoiceEnhancer(context: Context, address: String, enabled: Boolean) {
         val key = normAddr(address)
         if (key.isBlank()) return
@@ -1402,20 +1689,20 @@ object EarbudRfcommController {
                     0xAA.toByte(), 0x08, 0x00, 0x00, 0x07, 0x04, seq, 0x01, 0x00,
                     if (enabled) 0x01 else 0x00
                 )
-                // Protocol logs show 07 04 returns 07 84 ACK with no readback query packet
                 val pending = PendingCommandAck(
+                    key = key,
                     cmdGroup = 0x07,
                     expectedAckCmdId = 0x84,
                     expectedSeq = seqInt
                 )
-                pendingCommandAcks[key] = pending
+                registerPendingAck(pending)
                 val sent = writeExtendedPackets(context.applicationContext, key, listOf(frame))
                 val confirmed = if (sent) {
                     withTimeoutOrNull(2000L) { pending.deferred.await() } == true
                 } else {
                     false
                 }
-                pendingCommandAcks.remove(key, pending)
+                unregisterPendingAck(pending)
 
                 updateExtendedState(context, key) {
                     if (confirmed) {
@@ -1458,28 +1745,32 @@ object EarbudRfcommController {
             extMutex.withLock {
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
                 val setFrame = byteArrayOf(
                     0xAA.toByte(), 0x08, 0x00, 0x00, 0x06, 0x04, seq, 0x01, 0x00,
                     (safePreset and 0xFF).toByte()
                 )
                 val queryEqFrame = byteArrayOf(
-                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x0F, 0x01, nextExtSeq(), 0x00, 0x00
+                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x0F, 0x01, qSeq, 0x00, 0x00
                 )
                 val pending = PendingCommandAck(
+                    key = key,
                     cmdGroup = 0x06,
                     expectedAckCmdId = 0x84,
                     expectedSeq = seqInt,
                     requireReadbackCmdGroup = 0x0F,
-                    requireReadbackCmdId = 0x81
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt
                 )
-                pendingCommandAcks[key] = pending
+                registerPendingAck(pending)
                 val sent = writeExtendedPackets(context.applicationContext, key, listOf(setFrame, queryEqFrame))
                 val confirmed = if (sent) {
                     withTimeoutOrNull(2000L) { pending.deferred.await() } == true
                 } else {
                     false
                 }
-                pendingCommandAcks.remove(key, pending)
+                unregisterPendingAck(pending)
 
                 updateExtendedState(context, key) {
                     if (confirmed) {
@@ -1508,6 +1799,15 @@ object EarbudRfcommController {
         if (key.isBlank()) return
         val cur = extendedStateFor(key)
         if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+
+        val ancByte = TouchGestureAction.ANC_CYCLE.code
+        val switchedHoldToAnc = cur.supportsHoldCycle && (
+                (cur.gestures.effectiveCode(true, TouchGestureSlot.LONG_PRESS) != ancByte &&
+                        gestures.effectiveCode(true, TouchGestureSlot.LONG_PRESS) == ancByte) ||
+                        (cur.gestures.effectiveCode(false, TouchGestureSlot.LONG_PRESS) != ancByte &&
+                                gestures.effectiveCode(false, TouchGestureSlot.LONG_PRESS) == ancByte)
+                )
+
         updateExtendedState(context, key) {
             it.copy(isUpdating = true, pendingActionLabel = "Updating touch gestures...", lastError = null)
         }
@@ -1516,33 +1816,84 @@ object EarbudRfcommController {
             extMutex.withLock {
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
+                // Verified sequence from log: AA 20 00 00 01 04 [seq] 19 00 06 + six 4-byte records
+                // Note: 0x8401 ACK payload echoes stale bytes; only the 0x08/0x81 readback is authoritative.
                 val setFrame = byteArrayOf(
                     0xAA.toByte(), 0x20, 0x00, 0x00, 0x01, 0x04, seq, 0x19, 0x00, 0x06,
-                    0x01, 0x01, 0x02, gestures.leftDoubleTap.code,
-                    0x01, 0x01, 0x03, gestures.leftTripleTap.code,
-                    0x01, 0x01, 0x04, gestures.leftLongPress.code,
-                    0x02, 0x01, 0x02, gestures.rightDoubleTap.code,
-                    0x02, 0x01, 0x03, gestures.rightTripleTap.code,
-                    0x02, 0x01, 0x04, gestures.rightLongPress.code
+                    0x01, 0x01, 0x02, gestures.effectiveCode(true, TouchGestureSlot.DOUBLE_TAP),
+                    0x01, 0x01, 0x03, gestures.effectiveCode(true, TouchGestureSlot.TRIPLE_TAP),
+                    0x01, 0x01, 0x04, gestures.effectiveCode(true, TouchGestureSlot.LONG_PRESS),
+                    0x02, 0x01, 0x02, gestures.effectiveCode(false, TouchGestureSlot.DOUBLE_TAP),
+                    0x02, 0x01, 0x03, gestures.effectiveCode(false, TouchGestureSlot.TRIPLE_TAP),
+                    0x02, 0x01, 0x04, gestures.effectiveCode(false, TouchGestureSlot.LONG_PRESS)
                 )
                 val queryFrame = byteArrayOf(
-                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x08, 0x01, nextExtSeq(), 0x00, 0x00
+                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x08, 0x01, qSeq, 0x00, 0x00
                 )
                 val pending = PendingCommandAck(
+                    key = key,
                     cmdGroup = 0x01,
                     expectedAckCmdId = 0x84,
                     expectedSeq = seqInt,
                     requireReadbackCmdGroup = 0x08,
-                    requireReadbackCmdId = 0x81
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt
                 )
-                pendingCommandAcks[key] = pending
+                registerPendingAck(pending)
                 val sent = writeExtendedPackets(context.applicationContext, key, listOf(setFrame, queryFrame))
                 val confirmed = if (sent) {
                     withTimeoutOrNull(2000L) { pending.deferred.await() } == true
                 } else {
                     false
                 }
-                pendingCommandAcks.remove(key, pending)
+                unregisterPendingAck(pending)
+
+                // Mirror captured behavior (23:12:37): when re-enabling ANC_CYCLE on Touch & Hold,
+                // re-apply and verify the current Hold Cycle bitmask.
+                if (confirmed && switchedHoldToAnc) {
+                    val hcMask = if (HoldCycleMode.fromMask(cur.holdCycleMask).size >= 2) {
+                        cur.holdCycleMask and 0xFF
+                    } else {
+                        HoldCycleMode.DEFAULT_MASK
+                    }
+                    val hcSeq = nextExtSeq()
+                    val hcQSeq = nextExtSeq()
+                    val hcSetFrame = byteArrayOf(
+                        0xAA.toByte(), 0x0A, 0x00, 0x00, 0x04, 0x04, hcSeq, 0x03, 0x00,
+                        0x02, 0x01, hcMask.toByte()
+                    )
+                    val hcQueryFrame = byteArrayOf(
+                        0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, hcQSeq, 0x02, 0x00,
+                        0x02, 0x01
+                    )
+                    val hcPending = PendingCommandAck(
+                        key = key,
+                        cmdGroup = 0x04,
+                        expectedAckCmdId = 0x84,
+                        expectedSeq = hcSeq.toInt() and 0xFF,
+                        requireReadbackCmdGroup = 0x0C,
+                        requireReadbackCmdId = 0x81,
+                        expectedReadbackSeq = hcQSeq.toInt() and 0xFF,
+                        requireReadbackSubType = 0x02
+                    )
+                    registerPendingAck(hcPending)
+                    val hcSent = writeExtendedPackets(
+                        context.applicationContext,
+                        key,
+                        listOf(hcSetFrame, hcQueryFrame)
+                    )
+                    val hcConfirmed = if (hcSent) {
+                        withTimeoutOrNull(2000L) { hcPending.deferred.await() } == true
+                    } else {
+                        false
+                    }
+                    unregisterPendingAck(hcPending)
+                    if (!hcConfirmed) {
+                        Log.d(DEBUG_TAG, "HOLD_CYCLE_RESYNC_WARN[$key] mask=0x%02X".format(hcMask))
+                    }
+                }
 
                 updateExtendedState(context, key) {
                     if (confirmed) {
@@ -1558,6 +1909,81 @@ object EarbudRfcommController {
                             pendingActionLabel = null,
                             lastError = "Failed to confirm gesture update",
                             lastAckStatus = "Gesture update failed"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun setHoldCycleMask(context: Context, address: String, mask: Int) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+        if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+
+        val sanitizedMask = mask and 0xFF
+        if (HoldCycleMode.fromMask(sanitizedMask).size < 2) {
+            updateExtendedState(context, key) {
+                it.copy(lastError = "Select at least 2 noise control modes")
+            }
+            return
+        }
+
+        updateExtendedState(context, key) {
+            it.copy(isUpdating = true, pendingActionLabel = "Updating noise control cycle...", lastError = null)
+        }
+
+        scope.launch {
+            extMutex.withLock {
+                val seq = nextExtSeq()
+                val seqInt = seq.toInt() and 0xFF
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
+                // Verified sequence from log:
+                // TX: AA 0A 00 00 04 04 [seq] 03 00 02 01 [mask]
+                // TX: AA 09 00 00 0C 01 [qSeq] 02 00 02 01
+                val setFrame = byteArrayOf(
+                    0xAA.toByte(), 0x0A, 0x00, 0x00, 0x04, 0x04, seq, 0x03, 0x00,
+                    0x02, 0x01, sanitizedMask.toByte()
+                )
+                val queryFrame = byteArrayOf(
+                    0xAA.toByte(), 0x09, 0x00, 0x00, 0x0C, 0x01, qSeq, 0x02, 0x00,
+                    0x02, 0x01
+                )
+                val pending = PendingCommandAck(
+                    key = key,
+                    cmdGroup = 0x04,
+                    expectedAckCmdId = 0x84,
+                    expectedSeq = seqInt,
+                    requireReadbackCmdGroup = 0x0C,
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt,
+                    requireReadbackSubType = 0x02
+                )
+                registerPendingAck(pending)
+                val sent = writeExtendedPackets(context.applicationContext, key, listOf(setFrame, queryFrame))
+                val confirmed = if (sent) {
+                    withTimeoutOrNull(2000L) { pending.deferred.await() } == true
+                } else {
+                    false
+                }
+                unregisterPendingAck(pending)
+
+                updateExtendedState(context, key) {
+                    if (confirmed) {
+                        it.copy(
+                            isUpdating = false,
+                            pendingActionLabel = null,
+                            lastError = null,
+                            lastAckStatus = "Hold cycle: ${HoldCycleMode.formatMask(it.holdCycleMask)}"
+                        )
+                    } else {
+                        it.copy(
+                            isUpdating = false,
+                            pendingActionLabel = null,
+                            lastError = "Failed to confirm noise control cycle",
+                            lastAckStatus = "Hold cycle update failed"
                         )
                     }
                 }
@@ -1581,34 +2007,39 @@ object EarbudRfcommController {
             extMutex.withLock {
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
+                val qSeq = nextExtSeq()
+                val qSeqInt = qSeq.toInt() and 0xFF
                 val frame = byteArrayOf(
                     0xAA.toByte(), 0x09, 0x00, 0x00, 0x03, 0x04, seq, 0x02, 0x00,
                     featureId, if (enabled) 0x01 else 0x00
                 )
                 val statusQuery = byteArrayOf(
-                    0xAA.toByte(), 0x11, 0x00, 0x00, 0x0D, 0x01, nextExtSeq(), 0x0A, 0x00,
+                    0xAA.toByte(), 0x11, 0x00, 0x00, 0x0D, 0x01, qSeq, 0x0A, 0x00,
                     0x09, 0x05, 0x06, 0x09, 0x11, 0x1A, 0x1B, 0x1D, 0x26, 0x28
                 )
                 val pending = PendingCommandAck(
+                    key = key,
                     cmdGroup = 0x03,
                     expectedAckCmdId = 0x84,
                     expectedSeq = seqInt,
                     requireReadbackCmdGroup = 0x0D,
-                    requireReadbackCmdId = 0x81
+                    requireReadbackCmdId = 0x81,
+                    expectedReadbackSeq = qSeqInt
                 )
-                pendingCommandAcks[key] = pending
+                registerPendingAck(pending)
                 val sent = writeExtendedPackets(context.applicationContext, key, listOf(frame, statusQuery))
                 val confirmed = if (sent) {
                     withTimeoutOrNull(2000L) { pending.deferred.await() } == true
                 } else {
                     false
                 }
-                pendingCommandAcks.remove(key, pending)
+                unregisterPendingAck(pending)
 
                 updateExtendedState(context, key) {
                     if (confirmed) {
                         val actualOn = when (featureId) {
                             FEATURE_LOW_LATENCY -> it.lowLatencyEnabled
+                            FEATURE_DUAL_CONNECTION -> it.dualConnectionEnabled ?: enabled
                             FEATURE_WIND_NOISE_REDUCTION -> it.windNoiseReductionEnabled
                             FEATURE_3D_AUDIO -> it.spatial3dAudioEnabled
                             FEATURE_BASS_BOOST -> it.bassBoostFeatureEnabled
@@ -1642,27 +2073,27 @@ object EarbudRfcommController {
         val key = normAddr(address)
         appContextRef = context.applicationContext
 
-        // 1. Reuse the active foreground stream if connected
         val streamEntry = activeStreams.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
         val socketEntry = activeSockets.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }
         if (streamEntry != null && socketEntry?.value?.isConnected == true) {
+            val lock = writeLockFor(key)
             val sentOnLiveStream = runCatching {
                 val out = streamEntry.value
-                for (pkt in packets) {
-                    out.write(pkt)
-                    out.flush()
+                for ((idx, pkt) in packets.withIndex()) {
+                    lock.withLock {
+                        out.write(pkt)
+                        out.flush()
+                    }
                     Log.d(DEBUG_TAG, "EXT_TX_LIVE[$key] ${pkt.toHex()}")
-                    delay(100L)
+                    if (idx < packets.lastIndex) delay(60L)
                 }
                 true
             }.getOrDefault(false)
             if (sentOnLiveStream) {
-                delay(300L)
                 return true
             }
         }
 
-        // 2. Fallback to a temporary vendor RFCOMM socket if no foreground stream is active
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val dev = runCatching { bm?.adapter?.getRemoteDevice(key) }.getOrNull() ?: return false
         val tempSocket = openVendorRfcommSocket(dev) ?: return false
@@ -1671,12 +2102,12 @@ object EarbudRfcommController {
             val out = tempSocket.outputStream
             out.write(TX_HANDSHAKE)
             out.flush()
-            delay(90L)
-            for (pkt in packets) {
+            delay(80L)
+            for ((idx, pkt) in packets.withIndex()) {
                 out.write(pkt)
                 out.flush()
                 Log.d(DEBUG_TAG, "EXT_TX_TEMP[$key] ${pkt.toHex()}")
-                delay(110L)
+                if (idx < packets.lastIndex) delay(80L)
             }
             val input = tempSocket.inputStream
             val buf = ByteArray(256)
@@ -1717,25 +2148,38 @@ object EarbudRfcommController {
     }
 
     private fun notifyPendingAck(key: String, cmdGroup: Int, cmdId: Int, seq: Int, status: Int) {
-        val pending = pendingCommandAcks[key] ?: return
-        if (pending.cmdGroup == cmdGroup && pending.expectedAckCmdId == cmdId && pending.expectedSeq == seq) {
-            if (status != 0x00) {
-                pending.deferred.complete(false)
-            } else {
-                pending.ackOk = true
-                if (pending.readbackReceived) {
-                    pending.deferred.complete(true)
+        val list = pendingCommandAcks[key] ?: return
+        for (pending in list) {
+            if (pending.cmdGroup == cmdGroup && pending.expectedAckCmdId == cmdId && pending.expectedSeq == seq) {
+                if (status != 0x00) {
+                    pending.deferred.complete(false)
+                } else {
+                    pending.ackOk = true
+                    if (pending.readbackReceived) {
+                        pending.deferred.complete(true)
+                    }
                 }
             }
         }
     }
 
-    private fun notifyPendingReadback(key: String, cmdGroup: Int, cmdId: Int) {
-        val pending = pendingCommandAcks[key] ?: return
-        if (pending.requireReadbackCmdGroup == cmdGroup && pending.requireReadbackCmdId == cmdId) {
-            pending.readbackReceived = true
-            if (pending.ackOk) {
-                pending.deferred.complete(true)
+    private fun notifyPendingReadback(
+        key: String,
+        cmdGroup: Int,
+        cmdId: Int,
+        seq: Int,
+        subType: Int? = null
+    ) {
+        val list = pendingCommandAcks[key] ?: return
+        for (pending in list) {
+            val groupMatch = pending.requireReadbackCmdGroup == cmdGroup && pending.requireReadbackCmdId == cmdId
+            val seqMatch = pending.expectedReadbackSeq == null || pending.expectedReadbackSeq == seq
+            val subMatch = pending.requireReadbackSubType == null || pending.requireReadbackSubType == subType
+            if (groupMatch && seqMatch && subMatch) {
+                pending.readbackReceived = true
+                if (pending.ackOk) {
+                    pending.deferred.complete(true)
+                }
             }
         }
     }
@@ -1762,7 +2206,8 @@ object EarbudRfcommController {
             val payloadStart = i + 9
 
             when {
-                cmdGroup == 0x00 && cmdId == 0x81 -> {
+                cmdGroup == 0x00 && cmdId == 0x81 && payloadStart < frameEnd &&
+                        (data[payloadStart].toInt() and 0xFF) == 0x00 -> {
                     updateExtendedState(appContextRef, key) { it.copy(isProtocolSupported = true) }
                 }
 
@@ -1782,6 +2227,83 @@ object EarbudRfcommController {
                     }
                 }
 
+                // 0x8105 Firmware version reply: [00] [count] [ASCII CSV e.g. "1,2,1.1.0.47,2,2,1.1.0.47"]
+                cmdGroup == 0x05 && cmdId == 0x81 && frameEnd > payloadStart + 2 -> {
+                    val status = data[payloadStart].toInt() and 0xFF
+                    if (status == 0x00) {
+                        val rawAscii = String(data, payloadStart + 2, frameEnd - (payloadStart + 2), Charsets.UTF_8)
+                            .replace("\u0000", "")
+                            .trim()
+                        val parsedFw = parseFirmwareVersion(rawAscii)
+                        if (parsedFw.isNotBlank()) {
+                            updateExtendedState(appContextRef, key) { cur ->
+                                cur.copy(
+                                    isProtocolSupported = true,
+                                    firmwareVersion = parsedFw
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 0x8112 Connected host device list: [00] [count] N x ([6B raw MAC] [3B flags] [1B len] [name])
+                cmdGroup == 0x12 && cmdId == 0x81 && payloadStart + 2 <= frameEnd -> {
+                    val status = data[payloadStart].toInt() and 0xFF
+                    if (status == 0x00) {
+                        val count = data[payloadStart + 1].toInt() and 0xFF
+                        val devices = ArrayList<ConnectedHostDevice>(count)
+                        var idx = payloadStart + 2
+                        var entry = 0
+                        while (entry < count && idx + 10 <= frameEnd) {
+                            val macBytes = data.copyOfRange(idx, idx + 6)
+                            val macHex = macBytes.joinToString(":") { "%02X".format(it.toInt() and 0xFF) }
+                            val flag0 = data[idx + 6].toInt() and 0xFF
+                            val flag1 = data[idx + 7].toInt() and 0xFF
+                            val flag2 = data[idx + 8].toInt() and 0xFF
+                            val nameLen = data[idx + 9].toInt() and 0xFF
+                            val nameStart = idx + 10
+                            val nameEnd = nameStart + nameLen
+                            if (nameEnd > frameEnd) break
+                            val hostName = String(data, nameStart, nameLen, Charsets.UTF_8)
+                                .replace("\u0000", "")
+                                .trim()
+                                .ifBlank { "Unknown Device" }
+                            devices.add(
+                                ConnectedHostDevice(
+                                    name = hostName,
+                                    rawMacHex = macHex,
+                                    stateFlagsHex = "%02X %02X %02X".format(flag0, flag1, flag2)
+                                )
+                            )
+                            idx = nameEnd
+                            entry++
+                        }
+                        val now = System.currentTimeMillis()
+                        updateExtendedState(appContextRef, key) { cur ->
+                            cur.copy(
+                                isProtocolSupported = true,
+                                connectedHostDevices = devices,
+                                isDeviceInfoLoading = false,
+                                deviceInfoUpdatedAtMs = now
+                            )
+                        }
+                    }
+                }
+
+                // 0x8114 Audio codec code: [00] [codecByte]
+                cmdGroup == 0x14 && cmdId == 0x81 && payloadStart + 2 <= frameEnd -> {
+                    val status = data[payloadStart].toInt() and 0xFF
+                    if (status == 0x00) {
+                        val codecCode = data[payloadStart + 1].toInt() and 0xFF
+                        updateExtendedState(appContextRef, key) { cur ->
+                            cur.copy(
+                                isProtocolSupported = true,
+                                audioCodecCode = codecCode
+                            )
+                        }
+                    }
+                }
+
                 (cmdGroup == 0x03 || cmdGroup == 0x04 || cmdGroup == 0x06 || cmdGroup == 0x01) &&
                         cmdId == 0x84 && payloadStart < frameEnd -> {
                     val status = data[payloadStart].toInt() and 0xFF
@@ -1798,10 +2320,36 @@ object EarbudRfcommController {
                     notifyPendingAck(key, cmdGroup, cmdId, seq, status)
                 }
 
-                cmdGroup == 0x0C && cmdId == 0x81 && seq == 0x05 && frameEnd >= payloadStart + 4 -> {
+                cmdGroup == 0x0C && cmdId == 0x81 && frameEnd >= payloadStart + 4 -> {
                     val status = data[payloadStart].toInt() and 0xFF
                     if (status == 0x00) {
-                        notifyPendingReadback(key, cmdGroup, cmdId)
+                        val itemType = data[payloadStart + 1].toInt() and 0xFF
+                        val valueLen = data[payloadStart + 2].toInt() and 0xFF
+                        val value = data[payloadStart + 3].toInt() and 0xFF
+                        when (itemType) {
+                            0x01 -> {
+                                if (valueLen >= 1) {
+                                    AncMode.fromBitmask(value)?.let { parsedMode ->
+                                        deviceAncSupported[address] = true
+                                        deviceAncModes[address] = parsedMode
+                                    }
+                                }
+                                notifyPendingReadback(key, cmdGroup, cmdId, seq, subType = 0x01)
+                            }
+                            0x02 -> {
+                                if (valueLen >= 1) {
+                                    liveExtSyncProgress[key]?.hasHoldCycle = true
+                                    updateExtendedState(appContextRef, key) { cur ->
+                                        cur.copy(
+                                            isProtocolSupported = true,
+                                            supportsHoldCycle = true,
+                                            holdCycleMask = value
+                                        )
+                                    }
+                                    notifyPendingReadback(key, cmdGroup, cmdId, seq, subType = 0x02)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1868,7 +2416,7 @@ object EarbudRfcommController {
                                 bassBoostFeatureEnabled = bassBoost ?: cur.bassBoostFeatureEnabled
                             )
                         }
-                        notifyPendingReadback(key, cmdGroup, cmdId)
+                        notifyPendingReadback(key, cmdGroup, cmdId, seq)
                     }
                 }
 
@@ -1886,12 +2434,13 @@ object EarbudRfcommController {
                                 eqPresetLabel = label
                             )
                         }
-                        notifyPendingReadback(key, cmdGroup, cmdId)
+                        notifyPendingReadback(key, cmdGroup, cmdId, seq)
                     }
                 }
 
                 cmdGroup == 0x08 && cmdId == 0x81 && frameEnd > payloadStart -> {
-                    val parsed = parseGestureTable(data, payloadStart, frameEnd)
+                    val fallback = extendedDeviceStates[key]?.gestures ?: EarbudGestureConfig()
+                    val parsed = parseGestureTable(data, payloadStart, frameEnd, fallback)
                     if (parsed != null) {
                         liveExtSyncProgress[key]?.hasGestures = true
                         updateExtendedState(appContextRef, key) {
@@ -1901,7 +2450,7 @@ object EarbudRfcommController {
                                 gestures = parsed
                             )
                         }
-                        notifyPendingReadback(key, cmdGroup, cmdId)
+                        notifyPendingReadback(key, cmdGroup, cmdId, seq)
                     }
                 }
             }
@@ -1910,38 +2459,72 @@ object EarbudRfcommController {
         }
     }
 
-    private fun parseGestureTable(data: ByteArray, start: Int, end: Int): EarbudGestureConfig? {
+    private fun parseFirmwareVersion(raw: String): String {
+        val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.size == 6 && parts[2].contains('.') && parts[5].contains('.')) {
+            if (parts[2] == parts[5]) parts[2] else "L ${parts[2]} • R ${parts[5]}"
+        } else {
+            raw
+        }
+    }
+
+    private fun parseGestureTable(
+        data: ByteArray,
+        start: Int,
+        end: Int,
+        fallback: EarbudGestureConfig
+    ): EarbudGestureConfig? {
         if (start + 2 >= end) return null
         val status = data[start].toInt() and 0xFF
         if (status != 0x00) return null
-        var cur = EarbudGestureConfig()
-        var foundAny = false
-        // start is payloadStart (i + 9): [status (1B)] [count (1B)] then 4-byte entries [side, 0x01, type, action]
+        val count = data[start + 1].toInt() and 0xFF
+        if (count == 0) return null
+
+        var cur = fallback
+        var parsedSlots = 0
+        // start is payloadStart (i + 9): [status (1B)] [count (1B)] then count x 4-byte [side, 0x01, type, action]
         var idx = start + 2
-        while (idx + 3 < end) {
+        var entry = 0
+        while (entry < count && idx + 3 < end) {
             val side = data[idx].toInt() and 0xFF
+            val sub = data[idx + 1].toInt() and 0xFF
             val gestureType = data[idx + 2].toInt() and 0xFF
             val actionCode = data[idx + 3].toInt() and 0xFF
-            val action = TouchGestureAction.fromCode(actionCode)
-            val validSide = side == 0x01 || side == 0x02
-            val validType = gestureType == 0x02 || gestureType == 0x03 || gestureType == 0x04
-            if (validSide && validType && action != null) {
-                foundAny = true
-                cur = when {
-                    side == 0x01 && gestureType == 0x02 -> cur.copy(leftDoubleTap = action)
-                    side == 0x01 && gestureType == 0x03 -> cur.copy(leftTripleTap = action)
-                    side == 0x01 && gestureType == 0x04 -> cur.copy(leftLongPress = action)
-                    side == 0x02 && gestureType == 0x02 -> cur.copy(rightDoubleTap = action)
-                    side == 0x02 && gestureType == 0x03 -> cur.copy(rightTripleTap = action)
-                    side == 0x02 && gestureType == 0x04 -> cur.copy(rightLongPress = action)
-                    else -> cur
-                }
-                idx += 4
-            } else {
-                idx++
+
+            val isLeft = when (side) {
+                0x01 -> true
+                0x02 -> false
+                else -> null
             }
+            val slot = if (sub == 0x01) TouchGestureSlot.fromTypeCode(gestureType) else null
+
+            if (isLeft != null && slot != null) {
+                val knownAction = TouchGestureAction.fromCode(actionCode)
+                cur = if (knownAction != null) {
+                    cur.withBinding(isLeft, slot, knownAction)
+                } else {
+                    when {
+                        isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> cur.copy(leftDoubleTapRaw = actionCode)
+                        isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> cur.copy(leftTripleTapRaw = actionCode)
+                        isLeft && slot == TouchGestureSlot.LONG_PRESS -> cur.copy(leftLongPressRaw = actionCode)
+                        !isLeft && slot == TouchGestureSlot.DOUBLE_TAP -> cur.copy(rightDoubleTapRaw = actionCode)
+                        !isLeft && slot == TouchGestureSlot.TRIPLE_TAP -> cur.copy(rightTripleTapRaw = actionCode)
+                        else -> cur.copy(rightLongPressRaw = actionCode)
+                    }
+                }
+                parsedSlots++
+            } else {
+                Log.d(
+                    DEBUG_TAG,
+                    "GESTURE_SKIP side=0x%02X sub=0x%02X type=0x%02X act=0x%02X".format(
+                        side, sub, gestureType, actionCode
+                    )
+                )
+            }
+            idx += 4
+            entry++
         }
-        return if (foundAny) cur else null
+        return if (parsedSlots > 0) cur else null
     }
 
     private fun gestureFromName(name: String?, fallback: TouchGestureAction): TouchGestureAction {
@@ -1978,6 +2561,7 @@ object EarbudRfcommController {
             putBoolean("${prefix}sup_dc", st.supportsDualConnection)
             putBoolean("${prefix}sup_eq", st.supportsEq)
             putBoolean("${prefix}sup_gest", st.supportsGestures)
+            putBoolean("${prefix}sup_hold_cycle", st.supportsHoldCycle)
             putBoolean("${prefix}low_latency", st.lowLatencyEnabled)
             putBoolean("${prefix}wnr", st.windNoiseReductionEnabled)
             putBoolean("${prefix}3d_audio", st.spatial3dAudioEnabled)
@@ -1999,8 +2583,20 @@ object EarbudRfcommController {
             putString("${prefix}g_rd", st.gestures.rightDoubleTap.name)
             putString("${prefix}g_rt", st.gestures.rightTripleTap.name)
             putString("${prefix}g_rl", st.gestures.rightLongPress.name)
+            fun putRaw(name: String, raw: Int?) {
+                if (raw != null) putInt("${prefix}$name", raw) else remove("${prefix}$name")
+            }
+            putRaw("g_ld_raw", st.gestures.leftDoubleTapRaw)
+            putRaw("g_lt_raw", st.gestures.leftTripleTapRaw)
+            putRaw("g_ll_raw", st.gestures.leftLongPressRaw)
+            putRaw("g_rd_raw", st.gestures.rightDoubleTapRaw)
+            putRaw("g_rt_raw", st.gestures.rightTripleTapRaw)
+            putRaw("g_rl_raw", st.gestures.rightLongPressRaw)
+            putInt("${prefix}hold_cycle_mask", st.holdCycleMask)
             putString("${prefix}last_ack", st.lastAckStatus)
             putLong("${prefix}last_sync", st.lastSyncedAtMs)
+            putString("${prefix}fw_ver", st.firmwareVersion)
+            if (st.audioCodecCode != null) putInt("${prefix}codec_code", st.audioCodecCode) else remove("${prefix}codec_code")
             apply()
         }
     }

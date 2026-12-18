@@ -26,19 +26,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SpatialTracking
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -53,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,7 +72,9 @@ import com.personal.budspro.R
 import com.personal.budspro.service.BudsExtendedState
 import com.personal.budspro.service.EarbudRfcommController
 import com.personal.budspro.service.EqualizerPreset
+import com.personal.budspro.service.HoldCycleMode
 import com.personal.budspro.service.TouchGestureAction
+import com.personal.budspro.service.TouchGestureSlot
 
 private enum class SelectedEarbudTab {
     LEFT, RIGHT
@@ -77,17 +83,14 @@ private enum class SelectedEarbudTab {
 private data class ActiveGesturePickerTarget(
     val slotTitle: String,
     val isLeft: Boolean,
-    val isDoubleTap: Boolean,
-    val isTripleTap: Boolean,
-    val isHold: Boolean,
-    val currentAction: TouchGestureAction
+    val slot: TouchGestureSlot
 )
 
 private fun EqualizerPreset.icon(): ImageVector = when (this) {
     EqualizerPreset.RECOMMENDED -> Icons.Rounded.AutoAwesome
     else -> when (label.trim().lowercase()) {
-        "clear vocals" -> Icons.Rounded.Mic
-        "nature balance" -> Icons.Rounded.Balance
+        "clear vocals" -> Icons.Rounded.RecordVoiceOver
+        "bass boost" -> Icons.Rounded.SpeakerGroup
         "clear bass" -> Icons.Rounded.Speaker
         else -> Icons.Rounded.GraphicEq
     }
@@ -107,6 +110,7 @@ fun T310ExtendedControlsCard(
     val normalizedAddr = deviceAddress.trim().uppercase()
     var selectedEarbudTab by remember { mutableStateOf(SelectedEarbudTab.LEFT) }
     var activePickerTarget by remember { mutableStateOf<ActiveGesturePickerTarget?>(null) }
+    var showConnectedDevicesModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(normalizedAddr, isConnected) {
         if (normalizedAddr.isNotBlank()) {
@@ -125,13 +129,14 @@ fun T310ExtendedControlsCard(
         }
     }
 
-    // Only show & allow modifications once live earbud detection & sync is complete (matching Noise Control)
     val canModify = isConnected && extState.isSynced && !extState.isSyncing && normalizedAddr.isNotBlank()
+    val controlsInteractive = canModify && !extState.isUpdating
     val shouldShowCard = isConnected && extState.isProtocolSupported && extState.isSynced
 
     LaunchedEffect(canModify) {
         if (!canModify) {
             activePickerTarget = null
+            showConnectedDevicesModal = false
         }
     }
 
@@ -212,7 +217,9 @@ fun T310ExtendedControlsCard(
                                 enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
-                                    EarbudRfcommController.setLowLatency(context, normalizedAddr, it)
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.setLowLatency(context, normalizedAddr, it)
+                                    }
                                 }
                             )
                         }
@@ -225,20 +232,24 @@ fun T310ExtendedControlsCard(
                                 enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
-                                    EarbudRfcommController.setWindNoiseReduction(context, normalizedAddr, it)
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.setWindNoiseReduction(context, normalizedAddr, it)
+                                    }
                                 }
                             )
                         }
                         if (extState.supportsVoiceEnhancer) {
                             StudioFeatureTile(
-                                title = "Voice Enhancer",
-                                subtitle = "Boosts vocal clarity for calls & speech",
+                                title = "Volume Enhancer",
+                                subtitle = "Increases overall audio output level",
                                 icon = Icons.Rounded.Mic,
                                 checked = extState.voiceEnhancerEnabled,
                                 enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
-                                    EarbudRfcommController.setVoiceEnhancer(context, normalizedAddr, it)
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.setVoiceEnhancer(context, normalizedAddr, it)
+                                    }
                                 }
                             )
                         }
@@ -251,7 +262,9 @@ fun T310ExtendedControlsCard(
                                 enabled = canModify,
                                 tokens = tokens,
                                 onCheckedChange = {
-                                    EarbudRfcommController.set3dAudio(context, normalizedAddr, it)
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.set3dAudio(context, normalizedAddr, it)
+                                    }
                                 }
                             )
                         }
@@ -311,7 +324,6 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // 2x2 Tactile Mode Grid
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -328,11 +340,13 @@ fun T310ExtendedControlsCard(
                                             enabled = canModify,
                                             tokens = tokens,
                                             onClick = {
-                                                EarbudRfcommController.setEqPreset(
-                                                    context,
-                                                    normalizedAddr,
-                                                    preset
-                                                )
+                                                if (controlsInteractive) {
+                                                    EarbudRfcommController.setEqPreset(
+                                                        context,
+                                                        normalizedAddr,
+                                                        preset
+                                                    )
+                                                }
                                             },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -341,6 +355,131 @@ fun T310ExtendedControlsCard(
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // DUAL CONNECTION CARD
+            if (extState.supportsDualConnection) {
+                val isDualOn = extState.dualConnectionEnabled == true
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
+                        .padding(18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Devices,
+                                        contentDescription = null,
+                                        tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Dual Connection",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Text(
+                                        text = "Connect to two devices at once",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Switch(
+                                checked = isDualOn,
+                                enabled = canModify,
+                                onCheckedChange = {
+                                    if (controlsInteractive) {
+                                        EarbudRfcommController.setDualConnection(context, normalizedAddr, it)
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = tokens.accentEmerald,
+                                    uncheckedThumbColor = tokens.textSecondary,
+                                    uncheckedTrackColor = tokens.glassCardBase
+                                )
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(tokens.glassRecessedWell)
+                                .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
+                                .spatialGlassClickable(enabled = canModify) {
+                                    showConnectedDevicesModal = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Connected Devices",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+//                                Box(
+//                                    modifier = Modifier
+//                                        .clip(RoundedCornerShape(10.dp))
+//                                        .background(tokens.accentEmeraldGlassFill)
+//                                        .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
+//                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+//                                )
+//                                {
+////                                    Text(
+////                                        text = "${extState.connectedHostDevices.size} connected",
+////                                        style = MaterialTheme.typography.labelMedium,
+////                                        fontWeight = FontWeight.Bold,
+////                                        color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+////                                    )
+//                                }
+
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "View Connected Devices",
+                                    tint = tokens.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
@@ -440,7 +579,7 @@ fun T310ExtendedControlsCard(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .graphicsLayer {
-                                            rotationZ = 12f
+                                            rotationZ = 10f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -485,7 +624,7 @@ fun T310ExtendedControlsCard(
                                         .size(18.dp)
                                         .graphicsLayer {
                                             scaleX = -1f
-                                            rotationZ = -12f
+                                            rotationZ = -10f
                                         }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -498,87 +637,239 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // Gesture slots for active earbud tab
+                        // Gesture slots for active earbud tab (per-slot filtered options)
                         val g = extState.gestures
                         val isLeft = selectedEarbudTab == SelectedEarbudTab.LEFT
+                        val earbudPrefix = if (isLeft) "Left Earbud" else "Right Earbud"
 
-                        ModernGestureSlotTile(
-                            triggerLabel = "Double Tap",
-                            currentAction = if (isLeft) g.leftDoubleTap else g.rightDoubleTap,
-                            tokens = tokens,
-                            enabled = canModify,
-                            onClick = {
-                                activePickerTarget = ActiveGesturePickerTarget(
-                                    slotTitle = if (isLeft) "Left Earbud • Double Tap" else "Right Earbud • Double Tap",
-                                    isLeft = isLeft,
-                                    isDoubleTap = true,
-                                    isTripleTap = false,
-                                    isHold = false,
-                                    currentAction = if (isLeft) g.leftDoubleTap else g.rightDoubleTap
-                                )
+                        TouchGestureSlot.entries.forEach { slot ->
+                            val isAncCycleHold = slot == TouchGestureSlot.LONG_PRESS &&
+                                    extState.supportsHoldCycle &&
+                                    g.rawCodeFor(isLeft, slot) == null &&
+                                    g.actionFor(isLeft, slot) == TouchGestureAction.ANC_CYCLE
+                            val cycleSummary = if (isAncCycleHold) {
+                                HoldCycleMode.formatMask(extState.holdCycleMask)
+                            } else {
+                                null
                             }
-                        )
 
-                        ModernGestureSlotTile(
-                            triggerLabel = "Triple Tap",
-                            currentAction = if (isLeft) g.leftTripleTap else g.rightTripleTap,
-                            tokens = tokens,
-                            enabled = canModify,
-                            onClick = {
-                                activePickerTarget = ActiveGesturePickerTarget(
-                                    slotTitle = if (isLeft) "Left Earbud • Triple Tap" else "Right Earbud • Triple Tap",
-                                    isLeft = isLeft,
-                                    isDoubleTap = false,
-                                    isTripleTap = true,
-                                    isHold = false,
-                                    currentAction = if (isLeft) g.leftTripleTap else g.rightTripleTap
-                                )
-                            }
-                        )
+                            ModernGestureSlotTile(
+                                triggerLabel = slot.label,
+                                actionLabel = g.displayLabel(isLeft, slot),
+                                subtitle = cycleSummary,
+                                tokens = tokens,
+                                enabled = canModify,
+                                onClick = {
+                                    if (controlsInteractive) {
+                                        activePickerTarget = ActiveGesturePickerTarget(
+                                            slotTitle = "$earbudPrefix • ${slot.label}",
+                                            isLeft = isLeft,
+                                            slot = slot
+                                        )
+                                    }
+                                }
+                            )
+                        }
 
-                        ModernGestureSlotTile(
-                            triggerLabel = "Touch & Hold",
-                            currentAction = if (isLeft) g.leftLongPress else g.rightLongPress,
-                            tokens = tokens,
-                            enabled = canModify,
-                            onClick = {
-                                activePickerTarget = ActiveGesturePickerTarget(
-                                    slotTitle = if (isLeft) "Left Earbud • Touch & Hold" else "Right Earbud • Touch & Hold",
-                                    isLeft = isLeft,
-                                    isDoubleTap = false,
-                                    isTripleTap = false,
-                                    isHold = true,
-                                    currentAction = if (isLeft) g.leftLongPress else g.rightLongPress
-                                )
-                            }
-                        )
+                        extState.lastError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    // Modal Sheet Picker for Gesture Actions
+    // Connected Devices Modal (device names only; no delete command confirmed in logs)
+    if (showConnectedDevicesModal) {
+        ConnectedDevicesModal(
+            deviceNames = extState.connectedHostDevices.map { it.name },
+            tokens = tokens,
+            onDismiss = { showConnectedDevicesModal = false }
+        )
+    }
+
+    // Modal Sheet Picker for Gesture Actions (with inline Hold Cycle sub-list under Switch Noise Control)
     val activeTarget = activePickerTarget
     if (activeTarget != null) {
+        val currentAction = extState.gestures.actionFor(activeTarget.isLeft, activeTarget.slot)
+        val currentRawCode = extState.gestures.rawCodeFor(activeTarget.isLeft, activeTarget.slot)
+
         GestureActionPickerModal(
             target = activeTarget,
+            currentAction = currentAction,
+            currentRawCode = currentRawCode,
+            supportsHoldCycle = extState.supportsHoldCycle,
+            holdCycleMask = extState.holdCycleMask,
+            canModify = canModify,
+            interactive = controlsInteractive,
+            isUpdating = extState.isUpdating,
+            pendingActionLabel = extState.pendingActionLabel,
+            lastError = extState.lastError,
             tokens = tokens,
             onSelectAction = { chosenAction ->
-                val g = extState.gestures
-                val nextConfig = when {
-                    activeTarget.isLeft && activeTarget.isDoubleTap -> g.copy(leftDoubleTap = chosenAction)
-                    activeTarget.isLeft && activeTarget.isTripleTap -> g.copy(leftTripleTap = chosenAction)
-                    activeTarget.isLeft && activeTarget.isHold -> g.copy(leftLongPress = chosenAction)
-                    !activeTarget.isLeft && activeTarget.isDoubleTap -> g.copy(rightDoubleTap = chosenAction)
-                    !activeTarget.isLeft && activeTarget.isTripleTap -> g.copy(rightTripleTap = chosenAction)
-                    else -> g.copy(rightLongPress = chosenAction)
+                val isAlreadySelected = currentRawCode == null && chosenAction == currentAction
+                val keepOpenForSubList = activeTarget.slot == TouchGestureSlot.LONG_PRESS &&
+                        chosenAction == TouchGestureAction.ANC_CYCLE &&
+                        extState.supportsHoldCycle
+
+                if (!isAlreadySelected) {
+                    val nextConfig = extState.gestures.withBinding(
+                        isLeft = activeTarget.isLeft,
+                        slot = activeTarget.slot,
+                        action = chosenAction
+                    )
+                    EarbudRfcommController.setGestures(context, normalizedAddr, nextConfig)
                 }
-                EarbudRfcommController.setGestures(context, normalizedAddr, nextConfig)
-                activePickerTarget = null
+
+                if (!keepOpenForSubList) {
+                    activePickerTarget = null
+                }
+            },
+            onToggleHoldCycleMode = { mode ->
+                val selected = HoldCycleMode.fromMask(extState.holdCycleMask).toMutableSet()
+                if (mode in selected) {
+                    if (selected.size <= 2) return@GestureActionPickerModal
+                    selected.remove(mode)
+                } else {
+                    selected.add(mode)
+                }
+                val nextMask = HoldCycleMode.toMask(
+                    modes = selected,
+                    preserveExtraBitsFrom = extState.holdCycleMask
+                )
+                EarbudRfcommController.setHoldCycleMask(context, normalizedAddr, nextMask)
             },
             onDismiss = { activePickerTarget = null }
         )
+    }
+}
+
+@Composable
+private fun ConnectedDevicesModal(
+    deviceNames: List<String>,
+    tokens: SpatialGlassTokens,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .optionalBackdropBlur(16.dp)
+                    .background(tokens.modalScrimColor)
+                    .spatialGlassClickable(onClick = onDismiss)
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
+                    .padding(22.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Connected Devices",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "Dual Connection",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.textSecondary
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(tokens.glassRecessedWell)
+                                .spatialGlassClickable(onClick = onDismiss)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (deviceNames.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(tokens.glassRecessedWell)
+                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "No connected devices reported",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.textSecondary
+                                )
+                            }
+                        } else {
+                            deviceNames.forEach { name ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(tokens.glassRecessedWell)
+                                        .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -666,6 +957,8 @@ private fun StudioFeatureTile(
     tokens: SpatialGlassTokens,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -681,12 +974,12 @@ private fun StudioFeatureTile(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(tokens.glassRecessedWell)
+                .background(if (checked) accentColor.copy(alpha = 0.14f) else tokens.glassRecessedWell)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) tokens.textPrimary else tokens.textSecondary,
+                tint = if (checked) accentColor else tokens.textSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -720,7 +1013,8 @@ private fun StudioFeatureTile(
 @Composable
 private fun ModernGestureSlotTile(
     triggerLabel: String,
-    currentAction: TouchGestureAction,
+    actionLabel: String,
+    subtitle: String? = null,
     tokens: SpatialGlassTokens,
     enabled: Boolean,
     onClick: () -> Unit
@@ -736,12 +1030,28 @@ private fun ModernGestureSlotTile(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = triggerLabel,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = tokens.textPrimary
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = triggerLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -755,7 +1065,7 @@ private fun ModernGestureSlotTile(
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = currentAction.label,
+                    text = actionLabel,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
@@ -775,10 +1085,26 @@ private fun ModernGestureSlotTile(
 @Composable
 private fun GestureActionPickerModal(
     target: ActiveGesturePickerTarget,
+    currentAction: TouchGestureAction,
+    currentRawCode: Int?,
+    supportsHoldCycle: Boolean,
+    holdCycleMask: Int,
+    canModify: Boolean,
+    interactive: Boolean,
+    isUpdating: Boolean,
+    pendingActionLabel: String?,
+    lastError: String?,
     tokens: SpatialGlassTokens,
     onSelectAction: (TouchGestureAction) -> Unit,
+    onToggleHoldCycleMode: (HoldCycleMode) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val allowedActions = remember(target.slot) {
+        TouchGestureAction.actionsForSlot(target.slot)
+    }
+    val activeModes = HoldCycleMode.fromMask(holdCycleMask)
+    val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -801,7 +1127,7 @@ private fun GestureActionPickerModal(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
                     .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
                     .padding(22.dp)
             ) {
@@ -845,56 +1171,210 @@ private fun GestureActionPickerModal(
                         }
                     }
 
+                    if (currentRawCode != null) {
+                        Text(
+                            text = "Current earbud binding: Custom (0x%02X)".format(currentRawCode),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                    } else if (currentAction !in allowedActions) {
+                        Text(
+                            text = "Current earbud binding: ${currentAction.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = isUpdating) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = accentColor
+                            )
+                            Text(
+                                text = pendingActionLabel ?: "Applying...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TouchGestureAction.entries.forEach { action ->
-                            val isSelected = action == target.currentAction
+                        allowedActions.forEach { action ->
+                            val isSelected = currentRawCode == null && action == currentAction
+                            val showHoldCycleSubList = target.slot == TouchGestureSlot.LONG_PRESS &&
+                                    action == TouchGestureAction.ANC_CYCLE &&
+                                    supportsHoldCycle &&
+                                    isSelected
                             val pillShape = RoundedCornerShape(16.dp)
                             val rowFill = if (isSelected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell
                             val rowBorder = if (isSelected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(pillShape)
-                                    .background(rowFill)
-                                    .border(1.dp, rowBorder, pillShape)
-                                    .spatialGlassClickable {
-                                        onSelectAction(action)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = action.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    color = tokens.textPrimary
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(pillShape)
+                                        .background(rowFill)
+                                        .border(1.dp, rowBorder, pillShape)
+                                        .spatialGlassClickable(enabled = canModify) {
+                                            if (interactive) onSelectAction(action)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = action.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = tokens.textPrimary
+                                    )
 
-                                if (isSelected) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(tokens.accentEmeraldHighlight)
+                                    if (isSelected) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.accentEmeraldHighlight)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (target.slot == TouchGestureSlot.LONG_PRESS &&
+                                    action == TouchGestureAction.ANC_CYCLE &&
+                                    supportsHoldCycle
+                                ) {
+                                    AnimatedVisibility(
+                                        visible = showHoldCycleSubList,
+                                        enter = expandVertically(
+                                            expandFrom = Alignment.Top,
+                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                        ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                                        exit = shrinkVertically(
+                                            shrinkTowards = Alignment.Top,
+                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                        ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(13.dp)
-                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 14.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(tokens.glassCardBase)
+                                                .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(14.dp))
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Select 2 or 3 modes to cycle",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tokens.textSecondary,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+
+                                            HoldCycleMode.entries.forEach { mode ->
+                                                val isModeSelected = mode in activeModes
+                                                val isLockedMinimum = isModeSelected && activeModes.size <= 2
+                                                val subShape = RoundedCornerShape(11.dp)
+                                                val subFill = if (isModeSelected) {
+                                                    tokens.accentEmeraldGlassFill
+                                                } else {
+                                                    tokens.glassRecessedWell
+                                                }
+                                                val subBorder = if (isModeSelected) {
+                                                    tokens.accentEmeraldGlassBorder
+                                                } else {
+                                                    tokens.glassBorderOuter
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .alpha(if (isLockedMinimum) 0.55f else 1f)
+                                                        .clip(subShape)
+                                                        .background(subFill)
+                                                        .border(1.dp, subBorder, subShape)
+                                                        .spatialGlassClickable(
+                                                            enabled = canModify && !isLockedMinimum
+                                                        ) {
+                                                            if (interactive) onToggleHoldCycleMode(mode)
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = mode.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isModeSelected) tokens.textPrimary else tokens.textSecondary
+                                                    )
+
+                                                    if (isModeSelected) {
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier
+                                                                .size(18.dp)
+                                                                .clip(CircleShape)
+                                                                .background(accentColor)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(12.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(18.dp)
+                                                                .clip(CircleShape)
+                                                                .border(
+                                                                    width = 1.5.dp,
+                                                                    color = tokens.textSecondary.copy(alpha = 0.45f),
+                                                                    shape = CircleShape
+                                                                )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    lastError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
                     }
                 }
             }
