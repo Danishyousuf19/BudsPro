@@ -39,7 +39,7 @@ Engineered natively with **Kotlin**, **Jetpack Compose (Material 3)**, **Corouti
 | **Privacy & Telemetry** | 🛡️ **100% Offline & Zero Analytics** | ❌ Mandates cloud accounts, location, & analytics |
 | **App Size & Memory** | ⚡ **~5 MB Lightweight APK** | ❌ 100MB–300MB heavyweight bloatware |
 | **Multi-Brand Support** | 🎧 **Unified Control for All Earbuds** | ❌ Locked to specific brand ecosystem |
-| **UI Aesthetics** | 💎 **Material 3 Spatial Glassmorphism** | ❌ Generic legacy UI layouts |
+| **UI Aesthetics** | 💎 **Material 3 Minimal design** | ❌ Generic legacy UI layouts |
 | **Custom Popups** | 🪟 **Live Dimension & Corner Adjustment** | ❌ Rigid non-customizable popup cards |
 | **Open Source** | 🔓 **Apache 2.0 Open Source** | ❌ Proprietary closed-source binaries |
 
