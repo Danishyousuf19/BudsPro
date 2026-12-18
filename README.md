@@ -6,130 +6,140 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=flat-square)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/danish019ah/BudsPro/pulls)
 
-**BudsPro** is an open-source, high-performance Android application designed for real-time per-bud battery monitoring, Active Noise Cancellation (ANC) control, equalizer presets, touch gesture customization, acoustic locator chirp ("Find My Earbuds"), and floating glass popups for wireless earbuds, headphones, and Bluetooth audio equipment.
+**BudsPro** is an open-source, ultra-lightweight, privacy-focused Android companion application designed for real-time per-bud battery monitoring, Active Noise Cancellation (ANC) management, hardware equalizer profiles, touch gesture remapping, acoustic locator chirp ("Find My Earbuds"), and customizable floating frosted glass popups for wireless earbuds, headphones, and Bluetooth audio equipment.
 
-Engineered natively with **Kotlin**, **Jetpack Compose**, **Kotlin Coroutines**, and low-level **Bluetooth RFCOMM Vendor Sockets**, BudsPro provides a seamless experience for devices including **Realme Buds**, **OnePlus Buds**, **OPPO Enco**, **Apple AirPods**, **Samsung Galaxy Buds**, **Soundpeats**, **Sony WF/WH series**, **Anker Soundcore**, and generic Bluetooth headsets.
+Engineered natively with **Kotlin**, **Jetpack Compose (Material 3)**, **Coroutines**, and low-level **Bluetooth RFCOMM Vendor Sockets**, BudsPro provides a unified, cross-brand experience for devices including **Realme Buds**, **OnePlus Buds**, **OPPO Enco**, **Apple AirPods**, **Samsung Galaxy Buds**, **Soundpeats**, **Sony WF/WH series**, **Anker Soundcore**, and generic Bluetooth headsets.
 
 ---
 
 ## 📖 Table of Contents
 
-- [Features](#-features)
-- [Hardware & Device Compatibility](#-hardware--device-compatibility)
-- [Deep Dive Technical Architecture](#-deep-dive-technical-architecture)
-- [RFCOMM Protocol Specification](#-rfcomm-protocol-specification)
-- [Project Structure](#-project-structure)
-- [Getting Started & Build Guide](#-getting-started--build-guide)
-- [Permissions Explained](#-permissions-explained)
-- [GitHub Search Optimization (Topics)](#-github-search-optimization-topics)
-- [License](#-license)
+- [🌟 Why BudsPro? (Pros & Advantages)](#-why-budspro-pros--advantages)
+- [✨ Feature Deep Dive](#-feature-deep-dive)
+  - [1. Header Acoustic Locator ("Find My Earbuds")](#1-header-acoustic-locator-find-my-earbuds)
+  - [2. Multi-Source Battery Telemetry Engine](#2-multi-source-battery-telemetry-engine)
+  - [3. Active Noise Cancellation (ANC) Studio](#3-active-noise-cancellation-anc-studio)
+  - [4. Sound & Touch Studio (Extended Controls)](#4-sound--touch-studio-extended-controls)
+  - [5. Floating Glass Popup & Customization Studio](#5-floating-glass-popup--customization-studio)
+  - [6. Spatial Glass Design System](#6-spatial-glass-design-system)
+- [🎧 Hardware & Device Compatibility Matrix](#-hardware--device-compatibility-matrix)
+- [🏗️ Architecture & System Flow](#-architecture--system-flow)
+- [📡 RFCOMM Binary Protocol Specification](#-rfcomm-binary-protocol-specification)
+- [🛠️ Getting Started & Build Guide](#-getting-started--build-guide)
+- [🔐 Permissions & Security Audit](#-permissions--security-audit)
+- [🤝 Contributing & Community](#-contributing--community)
+- [📜 License](#-license)
 
 ---
 
-## ✨ Features
+## 🌟 Why BudsPro? (Pros & Advantages)
 
-### 🔋 1. Live Per-Earbud & Case Battery Telemetry
-- **Individual Bud Telemetry**: Independent battery tracking for **Left Earbud**, **Right Earbud**, and **Charging Case**.
-- **Single-Earbud Detection**: Automatically detects when one earbud is placed back in the charging case or turned off, displaying exact active telemetry without false fallbacks.
-- **Multi-Source Battery Engine**: Queries data across three complementary channels:
-  1. **RFCOMM Vendor Sockets**: Direct binary stream parsing over HeyTap (`0000079A-D102-11E1-9B23-00025B00A5A5`) and SPP (`00001101-0000-1000-8000-00805F9B34FB`) UUIDs.
-  2. **Android Untethered Metadata API**: Reads native system metadata (`METADATA_UNTETHERED_LEFT_BATTERY`, `METADATA_UNTETHERED_RIGHT_BATTERY`, `METADATA_UNTETHERED_CASE_BATTERY`).
-  3. **Google Fast Pair Broadcasts**: Reactive 30-second TTL cache repository for Fast Pair broadcasts.
-  4. **HFP AT Command Reflection**: Parses `IPHONEACCEV` AT vendor commands for standard headsets.
+| Advantage | BudsPro | OEM Apps (Realme Link / HeyMelody / Wearable) |
+| :--- | :---: | :---: |
+| **Privacy & Telemetry** | 🛡️ **100% Offline & Zero Analytics** | ❌ Mandates cloud accounts, location, & analytics |
+| **App Size & Memory** | ⚡ **~5 MB Lightweight APK** | ❌ 100MB–300MB heavyweight bloatware |
+| **Multi-Brand Support** | 🎧 **Unified Control for All Earbuds** | ❌ Locked to specific brand ecosystem |
+| **UI Aesthetics** | 💎 **Material 3 Spatial Glassmorphism** | ❌ Generic legacy UI layouts |
+| **Custom Popups** | 🪟 **Live Dimension & Corner Adjustment** | ❌ Rigid non-customizable popup cards |
+| **Open Source** | 🔓 **Apache 2.0 Open Source** | ❌ Proprietary closed-source binaries |
 
-### 🎛️ 2. Sound & Touch Studio (Extended Controls)
-- **Equalizer Presets**: On-the-fly switching between hardware EQ profiles:
-  - *Default / Balanced*
-  - *Bass Boost / Clear Bass*
-  - *Serenade / Vocal Enhancement*
-  - *Clear Treble*
-- **Touch Gesture Remapping**: Rebind touch controls for both **Left** and **Right** earbuds independently across 6 interaction slots:
-  - Left Double Tap & Right Double Tap
-  - Left Triple Tap & Right Triple Tap
-  - Left Long-Press / Hold & Right Long-Press / Hold
-  - **Assignable Actions**: *Play/Pause*, *Next Track*, *Previous Track*, *Voice Assistant (Google Assistant)*, *ANC Mode Toggle*, *Low Latency / Game Mode Toggle*, *Volume Up*, *Volume Down*.
-- **Low Latency / Gaming Mode**: Toggles ultra-low audio latency processing (`FEATURE_LOW_LATENCY`) for gaming and video lipsync.
-- **Wind Noise Reduction**: Suppresses outdoor wind rush on supported hardware (`FEATURE_WIND_NOISE_REDUCTION`).
-- **3D Spatial Audio**: Enables spatial soundstage audio processing (`FEATURE_3D_AUDIO`).
-- **Voice Enhancer**: Speech clarity enhancement flag for voice calls (`FEATURE_VOICE_ENHANCER`).
-- **Hardware Bass Boost**: Direct hardware bass enhancement toggle (`FEATURE_BASS_BOOST`).
+---
+
+## ✨ Feature Deep Dive
+
+### 1. Header Acoustic Locator ("Find My Earbuds")
+- **Top-Header Location Action**: Access locator chirps directly from the top-right header button (`Icons.Rounded.LocationOn`).
+- **Active Ringing Indication**: Button icon dynamically illuminates red (`tokens.dangerRed`) when locator chirps are actively playing.
+- **Acoustic Sine Wave Generator**: Generates alternating **3550 Hz** and **4150 Hz** high-frequency sine wave chirps at 44.1 kHz 16-bit PCM.
+- **Audio Stream Routing**: Automatically overrides `STREAM_MUSIC` volume to maximum and forces output directly to connected Bluetooth audio endpoints (`AudioDeviceInfo.TYPE_BLUETOOTH_A2DP`, `TYPE_BLE_HEADSET`).
+
+### 2. Multi-Source Battery Telemetry Engine
+- **Per-Bud Breakdown**: Real-time independent telemetry for **Left Earbud**, **Right Earbud**, and **Charging Case**.
+- **Single-Earbud Logic**: Detects when one earbud is placed into the case, maintaining active telemetry for the remaining in-ear bud without falling back to stale data.
+- **4-Layer Telemetry Fallback Engine**:
+  1. **Layer 1 (RFCOMM Sockets)**: Direct binary packet decoding over HeyTap (`0000079A-D102-11E1-9B23-00025B00A5A5`) & SPP UUIDs.
+  2. **Layer 2 (Untethered OS Metadata)**: Reads native Android system metadata (`METADATA_UNTETHERED_LEFT_BATTERY`, `RIGHT_BATTERY`, `CASE_BATTERY`).
+  3. **Layer 3 (Google Fast Pair)**: Reactive TTL cache repository parsing Fast Pair BLE broadcast packets.
+  4. **Layer 4 (HFP AT Commands)**: Parses vendor `IPHONEACCEV` AT commands for standard headsets.
+
+### 3. Active Noise Cancellation (ANC) Studio
+- Instant acoustic environment switching with low-latency binary command dispatch:
+  - **ANC High / Smart**: Maximum acoustic noise isolation.
+  - **Transparency Mode**: Ambient sound pass-through for environmental awareness.
+  - **Normal / Off**: Standard passive noise isolation.
+
+### 4. Sound & Touch Studio (Extended Controls)
+- **Hardware Equalizer Profiles**: On-the-fly switching between hardware DSP profiles:
+  - *Recommended / Balanced*
+  - *Clear Vocals*
+  - *Nature Balance*
+  - *Clear Bass / Bass Boost*
+- **Hardware Audio Enhancements**:
+  - **Low Latency (Game Mode)**: Ultra-low latency processing for video and gaming sync.
+  - **Wind Noise Reduction**: Suppresses outdoor wind rush on dual-microphone hardware.
+  - **Volume Enhancer**: Boosts overall output for quiet recordings.
+  - **3D Spatial Audio**: Expands acoustic soundstage processing.
+  - **Dynamic Emerald Highlights**: Feature icons illuminate with emerald green highlights (`tokens.accentEmeraldHighlight`) when enabled.
+- **Touch Gesture Remapping**: Rebind touch sensors independently for **Left** and **Right** earbuds across 6 gesture triggers:
+  - *Left Double Tap* & *Right Double Tap*
+  - *Left Triple Tap* & *Right Triple Tap*
+  - *Left Long Press / Hold* & *Right Long Press / Hold*
+  - **Supported Actions**: *Play/Pause*, *Next Track*, *Previous Track*, *Voice Assistant (Google Assistant)*, *ANC Mode Toggle*, *Game Mode Toggle*, *Volume Up*, *Volume Down*.
 - **Dual Connection Status**: Displays multi-point audio connection state.
 
-### 🔇 3. Active Noise Cancellation (ANC) Manager
-- Instant acoustic environment switching:
-  - **ANC High / Max / Smart**: Active noise cancellation modes.
-  - **Transparency Mode**: Ambient sound pass-through.
-  - **Normal / Off**: Standard passive isolation.
+### 5. Floating Glass Popup & Customization Studio
+- System overlay window (`TYPE_APPLICATION_OVERLAY`) that triggers automatically when earbuds connect.
+- **Appearance Studio**: Customize popup dimensions live using real-time sliders:
+  - **Popup Width**: Adjustable from **70% to 96%** screen width.
+  - **Popup Height**: Adjustable from **190 dp to 340 dp**.
+  - **Corner Radius**: Adjustable from **12 dp to 42 dp**.
+- **Dark Recessed Close ('X') Buttons**: Clean, frosted glass close controls matching active device well styling.
 
-### 🔊 4. Acoustic Locator Chirp ("Find My Earbuds")
-- High-pitched acoustic chirp generator (alternating **3550Hz** and **4150Hz** sine waves at 44.1kHz 16-bit PCM).
-- Automatically overrides `STREAM_MUSIC` volume to maximum during locator playback.
-- Directly targets preferred Bluetooth audio output endpoints (`TYPE_BLUETOOTH_A2DP`, `TYPE_BLE_HEADSET`, `TYPE_BLE_SPEAKER`).
-
-### 🪟 5. Floating Glass Connection Overlay
-- System `WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY` floating window that triggers upon earbud connection.
-- Features animated dynamic battery rings, smooth swipe-to-dismiss gestures, and live customization:
-  - **Width Adjuster**: 70% to 96% screen width.
-  - **Height Adjuster**: 190dp to 340dp height.
-  - **Corner Radius**: 12dp to 42dp corner radius.
-  - **Collapsible Accordion Settings**: Top-anchored expandable settings card preventing accidental touch drags during main screen scrolling.
-
-### 🎨 6. Spatial Glass Design System
+### 6. Spatial Glass Design System
 - **AMOLED Dark Mode**: Deep obsidian black (`#000000` / `#09090B`) theme with specular glass highlights.
 - **Platinum Slate Light Mode**: High-contrast light mode with clean borders.
-- **Hardware Blur**: Android 12+ (API 31+) native `RenderEffect` background blur and `WindowManager.LayoutParams.FLAG_BLUR_BEHIND` modal blur.
-- **Tactile Ripple Animations**: Material 3 wave ripple interactions and 3D scale feedback.
+- **Hardware Blur Engine**: Android 12+ (API 31+) native `RenderEffect` background blur and `WindowManager.LayoutParams.FLAG_BLUR_BEHIND` modal blur.
 
 ---
 
-## 🎧 Hardware & Device Compatibility
+## 🎧 Hardware & Device Compatibility Matrix
 
-| Device Series | Battery Telemetry | ANC Control | EQ Presets | Touch Gestures | Game Mode | Acoustic Locator |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Realme Buds** (T310, T110, Air 5, Air 6, Wireless 3) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **OnePlus Buds** (Buds 3, Buds Pro 2, Z2, Nord Buds) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **OPPO Enco** (Air 3, X2, Free 2) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-NOT ALL DEVICES ARE MENTIONED HERE YOU CAN TRY
+| Brand / Model Series | Battery Telemetry | ANC Control | EQ Profiles | Touch Gestures | Game Mode | Locator Chirp | Protocol Used |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Realme Buds** (T310, T110, Air 5, Air 6, Wireless 3) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | HeyTap RFCOMM |
+| **OnePlus Buds** (Buds 3, Buds Pro 2, Z2, Nord Buds) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | HeyTap RFCOMM |
+| **OPPO Enco** (Air 3, X2, Free 2) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | HeyTap RFCOMM |
+| **Apple AirPods** (Series 2, 3, Pro, Max) | ✅ | ⚙️ OS | — | — | — | ✅ | OS Metadata / HFP |
+| **Samsung Galaxy Buds** (Live, Pro, 2, FE) | ✅ | ⚙️ OS | — | — | — | ✅ | OS Metadata / FastPair |
+| **Soundpeats / QCY / Anker / Sony** | ✅ | — | — | — | — | ✅ | FastPair / HFP |
+| **Generic Bluetooth Audio Equipment** | ✅ | — | — | — | — | ✅ | Standard HFP / A2DP |
 
 ---
 
-## 🛠️ Deep Dive Technical Architecture
+## 🏗️ Architecture & System Flow
 
-```
-com.personal.budspro/
-├── MainActivity.kt                      # Activity Host & Lifecycle Bindings
-├── data/
-│   ├── AudioDeviceClassifier.kt         # Regex & capability heuristic classifier (TWS / Headphones / Speaker)
-│   ├── EarbudBatteryExtractor.kt        # OS metadata, HFP AT commands & reflection extractor
-│   ├── FastPairBatteryRepository.kt     # Reactive 30s cache repository for Google Fast Pair
-│   └── PopupSettings.kt                 # SharedPreference persistence repository
-├── overlay/
-│   └── PopupOverlayManager.kt           # WindowManager overlay window controller
-├── service/
-│   ├── BluetoothEventReceiver.kt        # Instant ACL connect/disconnect BroadcastReceiver
-│   ├── BootCompletedReceiver.kt         # Auto-start service listener on system boot
-│   ├── EarbudPresenceService.kt        # CompanionDeviceService background presence listener
-│   ├── EarbudRfcommController.kt        # Low-level RFCOMM vendor socket, ANC, EQ, gesture & chirp engine
-│   └── FastPairNotificationListener.kt  # NotificationListenerService battery parser
-└── ui/
-    ├── BudsHeroBatteryCard.kt           # Main hero card with animated dynamic battery rings
-    ├── EarbudsPopupContent.kt           # Floating connection popup overlay layout
-    ├── FindMyEarbudsModal.kt            # Acoustic chirp locator dialog
-    ├── MainScreen.kt                    # Primary Jetpack Compose application screen
-    ├── QuickBudsComponents.kt           # Shared UI components
-    ├── SpatialGlassTheme.kt             # Spatial glass token system & native blur
-    ├── T310ExtendedControlsCard.kt      # Sound & Touch Studio (EQ, Gestures, Low Latency)
-    └── theme/                           # Color, Type, and Theme definitions
+```mermaid
+graph TD
+    A[Bluetooth ACL Connection Event] --> B[EarbudRfcommController]
+    B --> C{Vendor Protocol Match?}
+    C -- HeyTap / RFCOMM --> D[RFCOMM Binary Socket Handshake]
+    C -- Untethered Metadata --> E[Android BluetoothMetadata API]
+    C -- Fast Pair BLE --> F[FastPairBatteryRepository]
+    D --> G[Parse Left, Right, Case Battery Telemetry]
+    E --> G
+    F --> G
+    G --> H[LiveBudsTelemetry StateFlow]
+    H --> I[MainScreen Jetpack Compose UI]
+    H --> J[PopupOverlayManager Floating Glass Sheet]
 ```
 
 ---
 
-## 📡 RFCOMM Protocol Specification
+## 📡 RFCOMM Binary Protocol Specification
 
 BudsPro communicates directly with HeyTap-compatible hardware via RFCOMM sockets using UUID `0000079A-D102-11E1-9B23-00025B00A5A5`.
 
-### Hex Packet Structure
-Each packet follows a binary framing format:
+### Hex Packet Framing Format
 ```text
 +----------+----------+------------+------------+-----------+-----------+----------+---------------+
 | Header   | Length   | Reserved   | Reserved   | CmdGroup  | CmdID     | SubID    | Payload Data  |
@@ -138,18 +148,19 @@ Each packet follows a binary framing format:
 +----------+----------+------------+------------+-----------+-----------+----------+---------------+
 ```
 
-### Protocol Command Table
-- **Handshake Sequence**: `AA 07 00 00 00 01 01 00 00`
-- **Battery Query**: `AA 07 00 00 06 01 F0 00 00` (Returns tags `0x01` Left, `0x02` Right, `0x03` Case with percentage & charging flags)
-- **Notification Registration**: `AA 0C 00 00 05 02 04 05 00 04 01 02 03 04`
-- **ANC Query**: `AA 07 00 00 0C 01 05 00 00`
-- **ANC Mode Set**: `AA 0B 00 00 0C 02 04 05 00 03 01 00 01 <MODE>` (`0x01` ANC, `0x02` Transparency, `0x03` Off)
-- **Low Latency Set**: `AA 0B 00 00 04 02 04 05 00 01 01 00 01 <0x01/0x00>`
-- **Equalizer Set**: `AA 0B 00 00 0C 02 04 05 00 07 01 00 01 <PRESET_ID>`
+### Protocol Opcode Reference Table
+| Function | Binary Command Sequence |
+| :--- | :--- |
+| **Handshake Sequence** | `AA 07 00 00 00 01 01 00 00` |
+| **Query Battery Status** | `AA 07 00 00 06 01 F0 00 00` |
+| **Set ANC Mode** | `AA 0B 00 00 0C 02 04 05 00 03 01 00 01 <MODE>` (`0x01` ANC, `0x02` Transparency, `0x03` Off) |
+| **Set Low Latency (Game Mode)** | `AA 0B 00 00 04 02 04 05 00 01 01 00 01 <0x01/0x00>` |
+| **Set Equalizer Preset** | `AA 0B 00 00 0C 02 04 05 00 07 01 00 01 <PRESET_ID>` |
+| **Set Wind Noise Reduction** | `AA 0B 00 00 0C 02 04 05 00 0D 01 00 01 <0x01/0x00>` |
 
 ---
 
-## 🚀 Getting Started & Build Guide
+## 🛠️ Getting Started & Build Guide
 
 ### Prerequisites
 - **Android Studio**: Ladybug (2024.2+) or later
@@ -157,37 +168,44 @@ Each packet follows a binary framing format:
 - **Target SDK**: Android 15 (API 35) / Android 16 (API 36)
 - **Minimum SDK**: Android 8.0 (API 26)
 
-### Building the Project
+### Building from Source
 
 ```bash
-# 1. Clone the repository
+# 1. Clone repository
 git clone https://github.com/danish019ah/BudsPro.git
 
-# 2. Open project directory
+# 2. Change to project directory
 cd BudsPro
 
 # 3. Build Debug APK
 ./gradlew assembleDebug
+
+# 4. Build Release APK
+./gradlew assembleRelease
 ```
 
-The output APK will be placed at:
-`app/build/outputs/apk/debug/app-debug.apk`
+Output APK path: `app/build/outputs/apk/release/app-release-unsigned.apk`
 
 ---
 
-## 🔐 Permissions Explained
+## 🔐 Permissions & Security Audit
 
-- **`BLUETOOTH_CONNECT`**: Required on Android 12+ to detect paired audio devices and initiate RFCOMM socket connections.
-- **`SYSTEM_ALERT_WINDOW`** (*Display Over Other Apps*): Required to render the floating frosted glass connection popup overlay over other applications.
-- **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**: Ensures background service responsiveness when earbuds connect while the phone is locked.
+- **`BLUETOOTH_CONNECT`**: Required on Android 12+ to detect connected audio devices and initiate binary RFCOMM socket channels.
+- **`SYSTEM_ALERT_WINDOW`** (*Display Over Other Apps*): Required to render the floating glass connection sheet over other apps.
+- **`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**: Ensures background service responsiveness when earbuds connect while the screen is off.
+- **`FOREGROUND_SERVICE_CONNECTED_DEVICE`**: Keeps background Bluetooth telemetry monitoring active without OS process termination.
 
 ---
 
-## 🔍 GitHub Search Optimization (Topics)
+## 🤝 Contributing & Community
 
-If hosting this repository on GitHub, add the following topics under **Repository Settings -> About -> Topics** to maximize discovery:
+Contributions are welcome! If you would like to support new earbud vendor protocols, improve UI animations, or fix bugs:
 
-`android` `kotlin` `jetpack-compose` `material3` `bluetooth` `rfcomm` `realme-buds` `oneplus-buds` `oppo-enco` `airpods-android` `active-noise-cancellation` `fast-pair` `battery-monitor` `companion-device` `spatial-audio` `equalizer` `touch-gestures` `open-source`
+1. **Fork** the repository.
+2. Create a feature branch (`git checkout -b feature/new-protocol`).
+3. Commit your changes (`git commit -m 'Add support for new earbud model'`).
+4. Push to the branch (`git push origin feature/new-protocol`).
+5. Open a **Pull Request**.
 
 ---
 
