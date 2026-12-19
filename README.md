@@ -12,6 +12,23 @@ Engineered natively with **Kotlin**, **Jetpack Compose (Material 3)**, **Corouti
 
 ---
 
+## 📱 Screenshots & Preview
+
+Explore the BudsPro interface and its key features.
+
+<table>
+  <tr>
+    <td align="center"><img src="Demo/1.jpeg" width="100%" alt="BudsPro Preview 1"/></td>
+    <td align="center"><img src="Demo/2.jpeg" width="100%" alt="BudsPro Preview 2"/></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="Demo/3.jpeg" width="100%" alt="BudsPro Preview 3"/></td>
+    <td align="center"><img src="Demo/4.jpeg" width="100%" alt="BudsPro Preview 4"/></td>
+  </tr>
+</table>
+
+---
+
 ## 📖 Table of Contents
 
 - [🌟 Why BudsPro? (Pros & Advantages)](#-why-budspro-pros--advantages)
@@ -23,9 +40,9 @@ Engineered natively with **Kotlin**, **Jetpack Compose (Material 3)**, **Corouti
   - [5. Floating Glass Popup & Customization Studio](#5-floating-glass-popup--customization-studio)
   - [6. Spatial Glass Design System](#6-spatial-glass-design-system)
 - [🎧 Hardware & Device Compatibility Matrix](#-hardware--device-compatibility-matrix)
-- [🏗️ Architecture & System Flow](#-architecture--system-flow)
+- [🏗️ Architecture & System Flow](#️-architecture--system-flow)
 - [📡 RFCOMM Binary Protocol Specification](#-rfcomm-binary-protocol-specification)
-- [🛠️ Getting Started & Build Guide](#-getting-started--build-guide)
+- [🛠️ Getting Started & Build Guide](#️-getting-started--build-guide)
 - [🔐 Permissions & Security Audit](#-permissions--security-audit)
 - [🤝 Contributing & Community](#-contributing--community)
 - [📜 License](#-license)
