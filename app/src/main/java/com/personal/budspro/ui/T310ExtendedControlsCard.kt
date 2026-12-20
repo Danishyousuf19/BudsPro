@@ -1,13 +1,23 @@
 package com.personal.budspro.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -63,9 +73,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -77,6 +90,29 @@ import com.personal.budspro.service.EqualizerPreset
 import com.personal.budspro.service.HoldCycleMode
 import com.personal.budspro.service.TouchGestureAction
 import com.personal.budspro.service.TouchGestureSlot
+
+private val ControlColorAnimSpec = tween<Color>(
+    durationMillis = 180,
+    easing = FastOutSlowInEasing
+)
+private val SoftSizeSpring = spring(
+    dampingRatio = 0.90f,
+    stiffness = 400f,
+    visibilityThreshold = IntSize.VisibilityThreshold
+)
+private val FastCollapseTween = tween<IntSize>(
+    durationMillis = 160,
+    easing = FastOutLinearInEasing
+)
+private val TabSwitchScaleSpring = spring<Float>(
+    dampingRatio = 0.90f,
+    stiffness = 600f
+)
+private val TabSwitchSlideSpring = spring(
+    dampingRatio = 0.90f,
+    stiffness = 600f,
+    visibilityThreshold = IntOffset.VisibilityThreshold
+)
 
 private enum class SelectedEarbudTab {
     LEFT, RIGHT
@@ -106,8 +142,12 @@ fun T310ExtendedControlsCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val tokens = rememberSpatialGlassTokens(isDark)
     val allStatesMap by EarbudRfcommController.extendedStates.collectAsState()
+
+    val cardEnterSlidePx = remember(density) { with(density) { MotionTokens.CardEnterTranslationY.roundToPx() } }
+    val tabSlidePx = remember(density) { with(density) { 8.dp.roundToPx() } }
 
     val normalizedAddr = deviceAddress.trim().uppercase()
     var selectedEarbudTab by remember { mutableStateOf(SelectedEarbudTab.LEFT) }
@@ -150,14 +190,13 @@ fun T310ExtendedControlsCard(
 
     AnimatedVisibility(
         visible = shouldShowCard,
-        enter = expandVertically(
-            expandFrom = Alignment.Top,
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
-        exit = shrinkVertically(
-            shrinkTowards = Alignment.Top,
-            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-        ) + fadeOut(animationSpec = tween(durationMillis = 150)),
+        enter = MotionTokens.cardEnterTransition(
+            translationYPx = cardEnterSlidePx,
+            expandVertically = true
+        ),
+        exit = MotionTokens.cardExitTransition(
+            shrinkVertically = true
+        ),
         modifier = modifier
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -438,20 +477,15 @@ fun T310ExtendedControlsCard(
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            Switch(
+                            SpatialGlassSwitch(
                                 checked = isDualOn,
                                 enabled = canModify,
+                                tokens = tokens,
                                 onCheckedChange = {
                                     if (controlsInteractive) {
                                         EarbudRfcommController.setDualConnection(context, normalizedAddr, it)
                                     }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = tokens.accentEmerald,
-                                    uncheckedThumbColor = tokens.textSecondary,
-                                    uncheckedTrackColor = tokens.glassCardBase
-                                )
+                                }
                             )
                         }
 
@@ -488,8 +522,7 @@ fun T310ExtendedControlsCard(
                                         .background(tokens.accentEmeraldGlassFill)
                                         .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                                {
+                                ) {
                                     Text(
                                         text = "${extState.connectedHostDevices.size} Paired",
                                         style = MaterialTheme.typography.labelMedium,
@@ -661,38 +694,72 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // Gesture slots for active earbud tab (per-slot filtered options)
+                        // Gesture slots for active earbud tab (per-slot filtered options with Section G motion guidelines)
                         val g = extState.gestures
-                        val isLeft = selectedEarbudTab == SelectedEarbudTab.LEFT
-                        val earbudPrefix = if (isLeft) "Left Earbud" else "Right Earbud"
 
-                        TouchGestureSlot.entries.forEach { slot ->
-                            val isAncCycleHold = slot == TouchGestureSlot.LONG_PRESS &&
-                                    extState.supportsHoldCycle &&
-                                    g.rawCodeFor(isLeft, slot) == null &&
-                                    g.actionFor(isLeft, slot) == TouchGestureAction.ANC_CYCLE
-                            val cycleSummary = if (isAncCycleHold) {
-                                HoldCycleMode.formatMask(extState.holdCycleMask)
-                            } else {
-                                null
-                            }
+                        AnimatedContent(
+                            targetState = selectedEarbudTab,
+                            transitionSpec = {
+                                val direction = if (targetState == SelectedEarbudTab.RIGHT) 1 else -1
+                                val enterSlidePx = tabSlidePx * direction
+                                val exitSlidePx = -tabSlidePx * direction
 
-                            ModernGestureSlotTile(
-                                triggerLabel = slot.label,
-                                actionLabel = g.displayLabel(isLeft, slot),
-                                subtitle = cycleSummary,
-                                tokens = tokens,
-                                enabled = canModify,
-                                onClick = {
-                                    if (controlsInteractive) {
-                                        activePickerTarget = ActiveGesturePickerTarget(
-                                            slotTitle = "$earbudPrefix • ${slot.label}",
-                                            isLeft = isLeft,
-                                            slot = slot
+                                (fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                                        scaleIn(
+                                            initialScale = 0.97f,
+                                            animationSpec = TabSwitchScaleSpring
+                                        ) +
+                                        slideInHorizontally(
+                                            initialOffsetX = { enterSlidePx },
+                                            animationSpec = TabSwitchSlideSpring
                                         )
+                                        ).togetherWith(
+                                        fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
+                                                scaleOut(
+                                                    targetScale = 0.98f,
+                                                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                                                ) +
+                                                slideOutHorizontally(
+                                                    targetOffsetX = { exitSlidePx },
+                                                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                                                )
+                                    )
+                            },
+                            label = "earbud_tab_transition"
+                        ) { tab ->
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val isLeft = tab == SelectedEarbudTab.LEFT
+                                val earbudPrefix = if (isLeft) "Left Earbud" else "Right Earbud"
+
+                                TouchGestureSlot.entries.forEach { slot ->
+                                    val isAncCycleHold = slot == TouchGestureSlot.LONG_PRESS &&
+                                            extState.supportsHoldCycle &&
+                                            g.rawCodeFor(isLeft, slot) == null &&
+                                            g.actionFor(isLeft, slot) == TouchGestureAction.ANC_CYCLE
+                                    val cycleSummary = if (isAncCycleHold) {
+                                        HoldCycleMode.formatMask(extState.holdCycleMask)
+                                    } else {
+                                        null
                                     }
+
+                                    ModernGestureSlotTile(
+                                        triggerLabel = slot.label,
+                                        actionLabel = g.displayLabel(isLeft, slot),
+                                        subtitle = cycleSummary,
+                                        tokens = tokens,
+                                        enabled = canModify,
+                                        onClick = {
+                                            if (controlsInteractive) {
+                                                activePickerTarget = ActiveGesturePickerTarget(
+                                                    slotTitle = "$earbudPrefix • ${slot.label}",
+                                                    isLeft = isLeft,
+                                                    slot = slot
+                                                )
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
 
                         extState.lastError?.let { err ->
@@ -862,7 +929,11 @@ private fun ConnectedDevicesModal(
                                 )
                             }
 
-                            AnimatedVisibility(visible = isUpdating || isLoading) {
+                            AnimatedVisibility(
+                                visible = isUpdating || isLoading,
+                                enter = MotionTokens.elementEnterTransition(),
+                                exit = MotionTokens.elementExitTransition()
+                            ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
@@ -1113,27 +1184,27 @@ private fun EqualizerModeTile(
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = ControlColorAnimSpec,
         label = "eq_tile_bg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = ControlColorAnimSpec,
         label = "eq_tile_border"
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = ControlColorAnimSpec,
         label = "eq_tile_icon"
     )
     val textColor by animateColorAsState(
         targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = ControlColorAnimSpec,
         label = "eq_tile_text"
     )
     val iconWellColor by animateColorAsState(
         targetValue = if (selected) accentColor.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = ControlColorAnimSpec,
         label = "eq_tile_icon_well"
     )
 
@@ -1222,16 +1293,74 @@ private fun StudioFeatureTile(
                 color = tokens.textSecondary
             )
         }
-        Switch(
+        SpatialGlassSwitch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = tokens.accentEmerald,
-                uncheckedThumbColor = tokens.textSecondary,
-                uncheckedTrackColor = tokens.glassCardBase
+            tokens = tokens,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Composable
+private fun SpatialGlassSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tokens: SpatialGlassTokens
+) {
+    val trackWidth = 46.dp
+    val trackHeight = 26.dp
+    val thumbSize = 20.dp
+    val thumbPadding = 3.dp
+
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) tokens.accentEmerald else tokens.glassCardBase,
+        animationSpec = ControlColorAnimSpec,
+        label = "switch_track_color"
+    )
+    val trackBorderColor by animateColorAsState(
+        targetValue = if (checked) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
+        animationSpec = ControlColorAnimSpec,
+        label = "switch_track_border"
+    )
+
+    val thumbTarget = if (checked) 1f else 0f
+    val thumbProgress by animateFloatAsState(
+        targetValue = thumbTarget,
+        animationSpec = MotionTokens.ResponsiveFloatSpring,
+        label = "switch_thumb_position"
+    )
+
+    val shape = CircleShape
+    val density = LocalDensity.current
+    val maxOffsetPx = remember(density) {
+        with(density) { (trackWidth - thumbSize - thumbPadding * 2).toPx() }
+    }
+
+    Box(
+        modifier = modifier
+            .size(trackWidth, trackHeight)
+            .clip(shape)
+            .background(trackColor)
+            .border(1.dp, trackBorderColor, shape)
+            .then(
+                if (enabled && onCheckedChange != null) {
+                    Modifier.spatialGlassClickable { onCheckedChange(!checked) }
+                } else Modifier
             )
+            .padding(thumbPadding),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .size(thumbSize)
+                .graphicsLayer {
+                    translationX = thumbProgress * maxOffsetPx
+                }
+                .clip(CircleShape)
+                .background(Color.White)
         )
     }
 }
@@ -1411,7 +1540,17 @@ private fun GestureActionPickerModal(
                         )
                     }
 
-                    AnimatedVisibility(visible = isUpdating) {
+                    AnimatedVisibility(
+                        visible = isUpdating,
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = SoftSizeSpring
+                        ) + MotionTokens.elementEnterTransition(),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = FastCollapseTween
+                        ) + MotionTokens.elementExitTransition()
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1496,12 +1635,12 @@ private fun GestureActionPickerModal(
                                         visible = showHoldCycleSubList,
                                         enter = expandVertically(
                                             expandFrom = Alignment.Top,
-                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                                        ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                                            animationSpec = SoftSizeSpring
+                                        ) + MotionTokens.elementEnterTransition(),
                                         exit = shrinkVertically(
                                             shrinkTowards = Alignment.Top,
-                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                        ) + fadeOut(animationSpec = tween(durationMillis = 120))
+                                            animationSpec = FastCollapseTween
+                                        ) + MotionTokens.elementExitTransition()
                                     ) {
                                         Column(
                                             modifier = Modifier

@@ -8,28 +8,52 @@ import android.graphics.Shader
 import android.os.Build
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -40,10 +64,209 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+
+/**
+ * Shared motion tokens matching Specification #15.
+ * Reuse these constants and transitions across all UI components to keep
+ * motion refined, controlled, and free of redundant animation spec allocations.
+ */
+object MotionTokens {
+    // A. Shared Spring Configurations (Optimized for 120Hz fluid smoothness and organic spring physics)
+    fun <T> responsiveSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = 260f
+    )
+
+    fun <T> softSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.84f,
+        stiffness = 180f
+    )
+
+    fun <T> smoothProgressSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.90f,
+        stiffness = 220f
+    )
+
+    fun <T> firmSpring(): SpringSpec<T> = spring(
+        dampingRatio = 0.88f,
+        stiffness = 380f
+    )
+
+    val ResponsiveFloatSpring: SpringSpec<Float> = responsiveSpring()
+    val SoftFloatSpring: SpringSpec<Float> = softSpring()
+    val SoftIntOffsetSpring: SpringSpec<IntOffset> = softSpring()
+    val SoftIntSizeSpring: SpringSpec<IntSize> = softSpring()
+    val SmoothProgressFloatSpring: SpringSpec<Float> = smoothProgressSpring()
+    val FirmFloatSpring: SpringSpec<Float> = firmSpring()
+
+    val EarbudSwitchFloatSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.82f,
+        stiffness = 220f
+    )
+    val EarbudSwitchIntOffsetSpring: SpringSpec<IntOffset> = spring(
+        dampingRatio = 0.82f,
+        stiffness = 220f
+    )
+
+    // B. Button Press and Release
+    const val ButtonPressedScale = 0.96f
+    const val ButtonNormalScale = 1.0f
+
+    // C. Card Entrance
+    const val CardEnterAlphaDurationMs = 220
+    const val CardEnterInitialScale = 0.96f
+    val CardEnterTranslationY: Dp = 12.dp
+
+    // D. Card Disappearance
+    const val CardExitDurationMs = 160
+    const val CardExitTargetScale = 0.98f
+
+    // E. Toggle Animation
+    const val ToggleTrackDurationMs = 180
+
+    // G. Left/Right Earbud Switching
+    const val EarbudSwitchEnterFadeMs = 200
+    const val EarbudSwitchExitFadeMs = 180
+    const val EarbudSwitchEnterScale = 0.97f
+    const val EarbudSwitchExitScale = 0.98f
+    val EarbudSwitchTranslationX: Dp = 8.dp
+
+    // H. Rings and Conditional Elements
+    const val ElementEnterFadeMs = 200
+    const val ElementEnterInitialScale = 0.94f
+    const val ElementExitFadeMs = 160
+    const val ElementExitTargetScale = 0.98f
+
+    // Reusable Tween Specs
+    val CardEnterAlphaTween: TweenSpec<Float> = tween(
+        durationMillis = CardEnterAlphaDurationMs,
+        easing = FastOutSlowInEasing
+    )
+    val CardExitTween: TweenSpec<Float> = tween(
+        durationMillis = CardExitDurationMs,
+        easing = FastOutLinearInEasing
+    )
+    val CardExitIntSizeTween: TweenSpec<IntSize> = tween(
+        durationMillis = CardExitDurationMs,
+        easing = FastOutLinearInEasing
+    )
+    val ToggleColorTween: TweenSpec<Color> = tween(
+        durationMillis = ToggleTrackDurationMs,
+        easing = FastOutSlowInEasing
+    )
+    val ElementEnterAlphaTween: TweenSpec<Float> = tween(
+        durationMillis = ElementEnterFadeMs,
+        easing = FastOutSlowInEasing
+    )
+    val ElementExitTween: TweenSpec<Float> = tween(
+        durationMillis = ElementExitFadeMs,
+        easing = FastOutLinearInEasing
+    )
+    val EarbudSwitchEnterFadeTween: TweenSpec<Float> = tween(
+        durationMillis = EarbudSwitchEnterFadeMs,
+        easing = FastOutSlowInEasing
+    )
+    val EarbudSwitchExitFadeTween: TweenSpec<Float> = tween(
+        durationMillis = EarbudSwitchExitFadeMs,
+        easing = FastOutLinearInEasing
+    )
+    val EarbudSwitchExitOffsetTween: TweenSpec<IntOffset> = tween(
+        durationMillis = EarbudSwitchExitFadeMs,
+        easing = FastOutLinearInEasing
+    )
+
+    // C. Coordinated Card Entrance Transition
+    fun cardEnterTransition(
+        translationYPx: Int,
+        expandVertically: Boolean = false
+    ): EnterTransition {
+        val base = fadeIn(animationSpec = CardEnterAlphaTween) +
+            scaleIn(
+                initialScale = CardEnterInitialScale,
+                animationSpec = SoftFloatSpring
+            ) +
+            slideInVertically(
+                initialOffsetY = { translationYPx },
+                animationSpec = SoftIntOffsetSpring
+            )
+        return if (expandVertically) {
+            expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = SoftIntSizeSpring
+            ) + base
+        } else {
+            base
+        }
+    }
+
+    // D. Coordinated Card Exit Transition
+    fun cardExitTransition(
+        shrinkVertically: Boolean = false
+    ): ExitTransition {
+        val base = fadeOut(animationSpec = CardExitTween) +
+            scaleOut(
+                targetScale = CardExitTargetScale,
+                animationSpec = CardExitTween
+            )
+        return if (shrinkVertically) {
+            shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = CardExitIntSizeTween
+            ) + base
+        } else {
+            base
+        }
+    }
+
+    // G. Left/Right Earbud Content Switch Transition
+    fun earbudSwitchTransition(
+        forward: Boolean,
+        slideOffsetPx: Int
+    ): ContentTransform {
+        val direction = if (forward) 1 else -1
+        val enter = fadeIn(animationSpec = EarbudSwitchEnterFadeTween) +
+            scaleIn(
+                initialScale = EarbudSwitchEnterScale,
+                animationSpec = EarbudSwitchFloatSpring
+            ) +
+            slideInHorizontally(
+                initialOffsetX = { slideOffsetPx * direction },
+                animationSpec = EarbudSwitchIntOffsetSpring
+            )
+        val exit = fadeOut(animationSpec = EarbudSwitchExitFadeTween) +
+            scaleOut(
+                targetScale = EarbudSwitchExitScale,
+                animationSpec = EarbudSwitchExitFadeTween
+            ) +
+            slideOutHorizontally(
+                targetOffsetX = { -slideOffsetPx * direction },
+                animationSpec = EarbudSwitchExitOffsetTween
+            )
+        return enter.togetherWith(exit)
+    }
+
+    // H. Rings and Conditional Elements
+    fun elementEnterTransition(): EnterTransition =
+        fadeIn(animationSpec = ElementEnterAlphaTween) +
+            scaleIn(
+                initialScale = ElementEnterInitialScale,
+                animationSpec = SoftFloatSpring
+            )
+
+    fun elementExitTransition(): ExitTransition =
+        fadeOut(animationSpec = ElementExitTween) +
+            scaleOut(
+                targetScale = ElementExitTargetScale,
+                animationSpec = ElementExitTween
+            )
+}
 
 @Immutable
 data class SpatialGlassTokens(
@@ -208,31 +431,44 @@ fun SpatialAmbientBackground(
             .fillMaxSize()
             .background(tokens.baseBgBrush)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val topOrbCenter = Offset(size.width * 0.5f, size.height * 0.18f)
-            val topOrbRadius = size.width * 0.95f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(tokens.orbPrimaryColor, Color.Transparent),
-                    center = topOrbCenter,
-                    radius = topOrbRadius
-                ),
-                radius = topOrbRadius,
-                center = topOrbCenter
-            )
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val topOrbRadius = size.width * 0.95f
+                    val bottomOrbRadius = size.width * 0.82f
+                    if (topOrbRadius <= 0f || bottomOrbRadius <= 0f) {
+                        return@drawWithCache onDrawBehind {}
+                    }
 
-            val bottomOrbCenter = Offset(size.width * 0.85f, size.height * 0.78f)
-            val bottomOrbRadius = size.width * 0.82f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(tokens.orbSecondaryColor, Color.Transparent),
-                    center = bottomOrbCenter,
-                    radius = bottomOrbRadius
-                ),
-                radius = bottomOrbRadius,
-                center = bottomOrbCenter
-            )
-        }
+                    val topOrbCenter = Offset(size.width * 0.5f, size.height * 0.18f)
+                    val topBrush = Brush.radialGradient(
+                        colors = listOf(tokens.orbPrimaryColor, Color.Transparent),
+                        center = topOrbCenter,
+                        radius = topOrbRadius
+                    )
+
+                    val bottomOrbCenter = Offset(size.width * 0.85f, size.height * 0.78f)
+                    val bottomBrush = Brush.radialGradient(
+                        colors = listOf(tokens.orbSecondaryColor, Color.Transparent),
+                        center = bottomOrbCenter,
+                        radius = bottomOrbRadius
+                    )
+
+                    onDrawBehind {
+                        drawCircle(
+                            brush = topBrush,
+                            radius = topOrbRadius,
+                            center = topOrbCenter
+                        )
+                        drawCircle(
+                            brush = bottomBrush,
+                            radius = bottomOrbRadius,
+                            center = bottomOrbCenter
+                        )
+                    }
+                }
+        )
         content()
     }
 }
@@ -261,26 +497,33 @@ fun Modifier.spatialGlassCard(
         .background(baseFill)
         .background(tokens.glassCardGradient)
         .border(width = 1.dp, color = tokens.glassBorderOuter, shape = shape)
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val strokePx = 1.dp.toPx()
             val rPx = cornerRadius.toPx()
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.00f to tokens.glassBorderSpecularTop,
-                        0.32f to Color.Transparent,
-                        1.00f to Color.Transparent
-                    )
-                ),
-                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                size = Size(
-                    (size.width - strokePx).coerceAtLeast(0f),
-                    (size.height - strokePx).coerceAtLeast(0f)
-                ),
-                cornerRadius = CornerRadius(rPx, rPx),
-                style = Stroke(width = strokePx)
+            val specularBrush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to tokens.glassBorderSpecularTop,
+                    0.32f to Color.Transparent,
+                    1.00f to Color.Transparent
+                )
             )
+            val topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f)
+            val rectSize = Size(
+                (size.width - strokePx).coerceAtLeast(0f),
+                (size.height - strokePx).coerceAtLeast(0f)
+            )
+            val cr = CornerRadius(rPx, rPx)
+            val stroke = Stroke(width = strokePx)
+            onDrawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = specularBrush,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cr,
+                    style = stroke
+                )
+            }
         }
 }
 
@@ -306,8 +549,7 @@ fun Modifier.spatialGlassElevatedPill(
         .clip(shape)
         .background(tokens.glassElevatedPillBrush)
         .border(width = 1.dp, color = tokens.glassBorderOuter, shape = shape)
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val strokePx = 1.dp.toPx()
             val rPx = cornerRadiusForSpecular.toPx()
             val topTint = if (pressedHighlight) {
@@ -315,23 +557,103 @@ fun Modifier.spatialGlassElevatedPill(
             } else {
                 tokens.glassBorderSpecularTop
             }
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.00f to topTint,
-                        0.38f to Color.Transparent,
-                        1.00f to Color.Transparent
-                    )
-                ),
-                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
-                size = Size(
-                    (size.width - strokePx).coerceAtLeast(0f),
-                    (size.height - strokePx).coerceAtLeast(0f)
-                ),
-                cornerRadius = CornerRadius(rPx, rPx),
-                style = Stroke(width = strokePx)
+            val specularBrush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to topTint,
+                    0.38f to Color.Transparent,
+                    1.00f to Color.Transparent
+                )
             )
+            val topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f)
+            val rectSize = Size(
+                (size.width - strokePx).coerceAtLeast(0f),
+                (size.height - strokePx).coerceAtLeast(0f)
+            )
+            val cr = CornerRadius(rPx, rPx)
+            val stroke = Stroke(width = strokePx)
+            onDrawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = specularBrush,
+                    topLeft = topLeft,
+                    size = rectSize,
+                    cornerRadius = cr,
+                    style = stroke
+                )
+            }
         }
+}
+
+/**
+ * Reusable graphics-layer press scale (Section B):
+ * immediate transition to 0.96f on press, Responsive Spring release to 1.0f.
+ * Reads State<Float>.value inside graphicsLayer to avoid recomposition per frame.
+ */
+fun Modifier.spatialPressScale(
+    interactionSource: InteractionSource,
+    enabled: Boolean = true
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressActive = isPressed && enabled
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressActive) MotionTokens.ButtonPressedScale else MotionTokens.ButtonNormalScale,
+        animationSpec = MotionTokens.ResponsiveFloatSpring,
+        label = "glass_tactile_scale"
+    )
+    this.graphicsLayer {
+        val currentScale = scaleState.value
+        scaleX = currentScale
+        scaleY = currentScale
+    }
+}
+
+/**
+ * Coordinated graphics-layer card entrance (Section C) and exit (Section D).
+ * Runs alpha, scale, and translationY together without triggering recomposition per frame.
+ */
+fun Modifier.spatialCardEntrance(
+    visible: Boolean = true
+): Modifier = composed {
+    var mounted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { mounted = true }
+
+    val targetVisible = mounted && visible
+    val density = LocalDensity.current
+    val initialOffsetPx = remember(density) {
+        with(density) { MotionTokens.CardEnterTranslationY.toPx() }
+    }
+
+    val alphaState = animateFloatAsState(
+        targetValue = if (targetVisible) 1f else 0f,
+        animationSpec = if (targetVisible) MotionTokens.CardEnterAlphaTween else MotionTokens.CardExitTween,
+        label = "card_entrance_alpha"
+    )
+    val scaleState = animateFloatAsState(
+        targetValue = when {
+            targetVisible -> 1f
+            !mounted -> MotionTokens.CardEnterInitialScale
+            else -> MotionTokens.CardExitTargetScale
+        },
+        animationSpec = if (targetVisible) MotionTokens.SoftFloatSpring else MotionTokens.CardExitTween,
+        label = "card_entrance_scale"
+    )
+    val translationYState = animateFloatAsState(
+        targetValue = when {
+            targetVisible -> 0f
+            !mounted -> initialOffsetPx
+            else -> 0f
+        },
+        animationSpec = if (targetVisible) MotionTokens.SoftFloatSpring else MotionTokens.CardExitTween,
+        label = "card_entrance_translation_y"
+    )
+
+    this.graphicsLayer {
+        alpha = alphaState.value
+        val currentScale = scaleState.value
+        scaleX = currentScale
+        scaleY = currentScale
+        translationY = translationYState.value
+    }
 }
 
 fun Modifier.spatialGlassClickable(
@@ -340,17 +662,11 @@ fun Modifier.spatialGlassClickable(
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.96f else 1f,
-        animationSpec = tween(durationMillis = 120),
-        label = "glass_tactile_scale"
-    )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .spatialPressScale(
+            interactionSource = interactionSource,
+            enabled = enabled
+        )
         .clickable(
             interactionSource = interactionSource,
             indication = ripple(bounded = true, color = rippleColor),
@@ -361,13 +677,23 @@ fun Modifier.spatialGlassClickable(
 
 fun Modifier.optionalBackdropBlur(radiusDp: Dp): Modifier = composed {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        this.graphicsLayer {
-            val px = radiusDp.toPx()
+        val density = LocalDensity.current
+        val cachedEffect = remember(radiusDp, density) {
+            val px = with(density) { radiusDp.toPx() }
             if (px > 0f) {
-                renderEffect = RenderEffect
+                RenderEffect
                     .createBlurEffect(px, px, Shader.TileMode.CLAMP)
                     .asComposeRenderEffect()
+            } else {
+                null
             }
+        }
+        if (cachedEffect != null) {
+            this.graphicsLayer {
+                renderEffect = cachedEffect
+            }
+        } else {
+            this
         }
     } else {
         this
