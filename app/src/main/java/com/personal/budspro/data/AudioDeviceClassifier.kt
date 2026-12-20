@@ -25,7 +25,10 @@ object AudioDeviceClassifier {
 
     private val TWS_KEYWORDS = listOf(
         "buds", "airpods", "pods", "enco", "ear", "freebuds",
-        "liberty", "dot", "beam", "nothing ear", "wf-", "galaxy buds"
+        "liberty", "dot", "beam", "nothing ear", "wf-", "galaxy buds",
+        "t310", "realme", "tws", "oneplus", "oppo", "nord", "vivo",
+        "soundcore", "jbl", "boat", "boult", "qcy", "haylou", "edifier",
+        "baseus", "soundpeats", "jabra", "pixel buds"
     )
 
     @SuppressLint("MissingPermission")
