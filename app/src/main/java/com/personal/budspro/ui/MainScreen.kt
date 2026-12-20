@@ -23,8 +23,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,7 +93,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,11 +116,6 @@ import com.personal.budspro.service.LiveBudsTelemetry
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val PillColorAnimSpec = tween<Color>(
-    durationMillis = 180,
-    easing = FastOutSlowInEasing
-)
-
 private data class PairedDeviceItem(
     val name: String,
     val address: String,
@@ -130,7 +127,6 @@ private data class PairedDeviceItem(
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
@@ -138,10 +134,6 @@ fun MainScreen() {
     val isDark = darkOverride ?: systemDark
     val tokens = rememberSpatialGlassTokens(isDark)
     val repo = remember { PopupSettingsRepository(context) }
-
-    val cardEnterSlidePx = remember(density) {
-        with(density) { MotionTokens.CardEnterTranslationY.roundToPx() }
-    }
 
     var config by remember { mutableStateOf(repo.load()) }
     var widthPercent by remember { mutableFloatStateOf(config.widthPercent) }
@@ -321,7 +313,7 @@ fun MainScreen() {
         }
     }
 
-    // Auto focus pager onto preferred target device if connected
+    // Auto-focus pager onto preferred target device if connected
     LaunchedEffect(config.selectedDeviceAddress, devicesToShow.size) {
         val preferred = config.selectedDeviceAddress
         if (!preferred.isNullOrBlank()) {
@@ -329,13 +321,11 @@ fun MainScreen() {
                 it.address.equals(preferred, ignoreCase = true)
             }
             if (idx >= 0 && idx != pagerState.currentPage) {
-                pagerState.animateScrollToPage(
-                    page = idx,
-                    animationSpec = MotionTokens.SoftFloatSpring
-                )
+                pagerState.animateScrollToPage(idx)
             }
         }
     }
+
 
     val allGranted = bluetoothGranted && overlayGranted && batteryOptIgnored
 
@@ -514,7 +504,10 @@ fun MainScreen() {
                                             coroutineScope.launch {
                                                 pagerState.animateScrollToPage(
                                                     page = index,
-                                                    animationSpec = MotionTokens.SoftFloatSpring
+                                                    animationSpec = spring(
+                                                        dampingRatio = 0.8f,
+                                                        stiffness = 400f
+                                                    )
                                                 )
                                             }
                                         }
@@ -590,7 +583,10 @@ fun MainScreen() {
                                         coroutineScope.launch {
                                             pagerState.animateScrollToPage(
                                                 page = targetPage,
-                                                animationSpec = MotionTokens.SoftFloatSpring
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.8f,
+                                                    stiffness = 400f
+                                                )
                                             )
                                         }
                                     },
@@ -613,13 +609,14 @@ fun MainScreen() {
 
                     AnimatedVisibility(
                         visible = activeDeviceTelemetry.isConnected && activeDeviceTelemetry.supportsAnc,
-                        enter = MotionTokens.cardEnterTransition(
-                            translationYPx = cardEnterSlidePx,
-                            expandVertically = true
-                        ),
-                        exit = MotionTokens.cardExitTransition(
-                            shrinkVertically = true
-                        )
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(durationMillis = 150))
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Spacer(modifier = Modifier.height(14.dp))
@@ -649,6 +646,8 @@ fun MainScreen() {
                     isDark = isDark,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+
 
                 // 6. PERMISSIONS NEEDED CARD (ONLY SHOWN IF PERMISSIONS NEEDED)
                 if (!allGranted) {
@@ -930,6 +929,8 @@ fun MainScreen() {
                                 }
                             }
                         }
+
+
                     }
                 }
             }
@@ -1187,6 +1188,8 @@ fun MainScreen() {
                                 }
                             }
                         }
+
+
                     }
                 }
             }
@@ -1301,6 +1304,7 @@ private fun NoiseControlStudioCard(
                             .background(tokens.glassRecessedWell)
                             .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(11.dp))
                     ) {
+
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = null,
@@ -1381,14 +1385,8 @@ private fun NoiseControlStudioCard(
 
                 AnimatedVisibility(
                     visible = currentMode.isNoiseCancellation,
-                    enter = expandVertically(
-                        expandFrom = Alignment.Top,
-                        animationSpec = MotionTokens.SoftIntSizeSpring
-                    ) + MotionTokens.elementEnterTransition(),
-                    exit = shrinkVertically(
-                        shrinkTowards = Alignment.Top,
-                        animationSpec = MotionTokens.CardExitIntSizeTween
-                    ) + MotionTokens.elementExitTransition()
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1418,26 +1416,22 @@ private fun NoiseControlStudioCard(
                                 val levelAccent = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                                 val levelTextColor by animateColorAsState(
                                     targetValue = if (isLevelSelected) levelAccent else tokens.textSecondary,
-                                    animationSpec = PillColorAnimSpec,
                                     label = "anc_depth_text"
-                                )
-                                val levelBgColor by animateColorAsState(
-                                    targetValue = if (isLevelSelected) tokens.accentEmeraldGlassFill else Color.Transparent,
-                                    animationSpec = PillColorAnimSpec,
-                                    label = "anc_depth_bg"
-                                )
-                                val levelBorderColor by animateColorAsState(
-                                    targetValue = if (isLevelSelected) tokens.accentEmeraldGlassBorder else Color.Transparent,
-                                    animationSpec = PillColorAnimSpec,
-                                    label = "anc_depth_border"
                                 )
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(levelShape)
-                                        .background(levelBgColor)
-                                        .border(1.dp, levelBorderColor, levelShape)
+                                        .background(
+                                            if (isLevelSelected) tokens.accentEmeraldGlassFill
+                                            else Color.Transparent
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isLevelSelected) tokens.accentEmeraldGlassBorder else Color.Transparent,
+                                            levelShape
+                                        )
                                         .spatialGlassClickable { onSelectMode(level) }
                                         .padding(vertical = 8.dp)
                                 ) {
@@ -1469,19 +1463,16 @@ private fun AncPrimaryPill(
     val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
     val contentColor by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
-        animationSpec = PillColorAnimSpec,
         label = "anc_pill_tint"
     )
     val pillShape = RoundedCornerShape(13.dp)
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassFill else Color.Transparent,
-        animationSpec = PillColorAnimSpec,
         label = "anc_pill_bg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassBorder else Color.Transparent,
-        animationSpec = PillColorAnimSpec,
         label = "anc_pill_border"
     )
 

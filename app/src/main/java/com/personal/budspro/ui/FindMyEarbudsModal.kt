@@ -1,20 +1,13 @@
 package com.personal.budspro.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,17 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,8 +44,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.personal.budspro.data.AudioDeviceType
 import com.personal.budspro.service.LiveBudsTelemetry
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun FindMyEarbudsModal(
@@ -72,13 +56,6 @@ fun FindMyEarbudsModal(
     onDismiss: () -> Unit
 ) {
     val tokens = rememberSpatialGlassTokens(isDark)
-    val dismissScope = rememberCoroutineScope()
-    val currentOnToggleSound by rememberUpdatedState(onToggleSound)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-
-    var mounted by remember { mutableStateOf(false) }
-    var isDismissing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { mounted = true }
 
     val activeDevice = connectedDevices.firstOrNull {
         it.address.equals(selectedAddress, ignoreCase = true)
@@ -91,60 +68,35 @@ fun FindMyEarbudsModal(
         else -> "earbuds"
     }
 
-    fun requestDismiss() {
-        if (isDismissing) return
-        isDismissing = true
-        // Stop audio immediately without waiting for the visual exit transition.
-        if (isRinging) {
-            currentOnToggleSound(activeDevice?.address.orEmpty())
-        }
-        dismissScope.launch {
-            delay(MotionTokens.CardExitDurationMs.toLong())
-            currentOnDismiss()
-        }
-    }
+    val hubAccent = if (isRinging) tokens.dangerRed else tokens.accentEmeraldHighlight
+    val hubFill = if (isRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill
+    val hubBorder = if (isRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder
 
-    val scrimVisible = mounted && !isDismissing
-    val scrimAlphaState = animateFloatAsState(
-        targetValue = if (scrimVisible) 1f else 0f,
-        animationSpec = if (scrimVisible) {
-            MotionTokens.CardEnterAlphaTween
-        } else {
-            MotionTokens.CardExitTween
-        },
-        label = "find_modal_scrim_alpha"
-    )
-
-    val hubAccent by animateColorAsState(
-        targetValue = if (isRinging) tokens.dangerRed else tokens.accentEmeraldHighlight,
-        animationSpec = MotionTokens.ToggleColorTween,
-        label = "find_hub_accent"
-    )
-    val hubFill by animateColorAsState(
-        targetValue = if (isRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill,
-        animationSpec = MotionTokens.ToggleColorTween,
-        label = "find_hub_fill"
-    )
-    val hubBorder by animateColorAsState(
-        targetValue = if (isRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder,
-        animationSpec = MotionTokens.ToggleColorTween,
-        label = "find_hub_border"
-    )
-
-    val playButtonEnabled = isConnected || isRinging
-    val playButtonAlphaState = animateFloatAsState(
-        targetValue = if (playButtonEnabled) 1f else 0.45f,
-        animationSpec = tween(
-            durationMillis = MotionTokens.ToggleTrackDurationMs,
-            easing = FastOutSlowInEasing
+    val sonarTransition = rememberInfiniteTransition(label = "sonar_pulse")
+    val wave1 by sonarTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
         ),
-        label = "find_play_btn_alpha"
+        label = "wave_1"
     )
-
-    val scrimInteractionSource = remember { MutableInteractionSource() }
+    val wave2 by sonarTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, delayMillis = 900, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_2"
+    )
 
     Dialog(
-        onDismissRequest = { requestDismiss() },
+        onDismissRequest = {
+            if (isRinging) onToggleSound(activeDevice?.address.orEmpty())
+            onDismiss()
+        },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -154,25 +106,22 @@ fun FindMyEarbudsModal(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize()
         ) {
-            // Animated scrim backdrop (no press-scale on full-screen overlay)
+            // Blurred + frosted scrim backdrop
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = scrimAlphaState.value }
                     .optionalBackdropBlur(16.dp)
                     .background(tokens.modalScrimColor)
-                    .clickable(
-                        interactionSource = scrimInteractionSource,
-                        indication = null,
-                        onClick = { requestDismiss() }
-                    )
+                    .spatialGlassClickable {
+                        if (isRinging) onToggleSound(activeDevice?.address.orEmpty())
+                        onDismiss()
+                    }
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .spatialCardEntrance(visible = !isDismissing)
                     .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
                     .padding(22.dp)
             ) {
@@ -209,33 +158,16 @@ fun FindMyEarbudsModal(
                             connectedDevices.forEach { dev ->
                                 val isSelected = dev.address.equals(activeDevice?.address, ignoreCase = true)
                                 val pillShape = RoundedCornerShape(16.dp)
-                                val rowFill by animateColorAsState(
-                                    targetValue = if (isSelected) {
-                                        tokens.accentEmeraldGlassFill
-                                    } else {
-                                        tokens.glassRecessedWell
-                                    },
-                                    animationSpec = MotionTokens.ToggleColorTween,
-                                    label = "find_dev_fill_${dev.address}"
-                                )
-                                val rowBorder by animateColorAsState(
-                                    targetValue = if (isSelected) {
-                                        tokens.accentEmeraldGlassBorder
-                                    } else {
-                                        tokens.glassBorderOuter
-                                    },
-                                    animationSpec = MotionTokens.ToggleColorTween,
-                                    label = "find_dev_border_${dev.address}"
-                                )
-                                val rowIconTint by animateColorAsState(
-                                    targetValue = if (isSelected) {
-                                        tokens.accentEmeraldHighlight
-                                    } else {
-                                        tokens.textPrimary
-                                    },
-                                    animationSpec = MotionTokens.ToggleColorTween,
-                                    label = "find_dev_tint_${dev.address}"
-                                )
+                                val rowFill = if (isSelected) {
+                                    tokens.accentEmeraldGlassFill
+                                } else {
+                                    tokens.glassRecessedWell
+                                }
+                                val rowBorder = if (isSelected) {
+                                    tokens.accentEmeraldGlassBorder
+                                } else {
+                                    tokens.glassBorderOuter
+                                }
 
                                 Row(
                                     modifier = Modifier
@@ -257,7 +189,7 @@ fun FindMyEarbudsModal(
                                             Icons.Rounded.Headphones
                                         },
                                         contentDescription = null,
-                                        tint = rowIconTint,
+                                        tint = if (isSelected) tokens.accentEmeraldHighlight else tokens.textPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
@@ -297,20 +229,27 @@ fun FindMyEarbudsModal(
                         }
                     }
 
-                    // Central 68.dp Glass Icon Hub + Gated Staggered Sonar Ripple (0 idle GPU cost)
+                    // Central 68.dp Emerald Glass Icon Hub + Staggered Sonar Ripple
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.size(120.dp)
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = isRinging,
-                            enter = MotionTokens.elementEnterTransition(),
-                            exit = MotionTokens.elementExitTransition()
-                        ) {
-                            SonarPulseWaves(
-                                waveFill = hubFill,
-                                waveBorder = hubAccent
-                            )
+                        if (isRinging) {
+                            listOf(wave1, wave2).forEach { progress ->
+                                val scale = 1.0f + (0.75f * progress)
+                                val alpha = (1f - progress) * 0.5f
+                                Box(
+                                    modifier = Modifier
+                                        .size(68.dp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            this.alpha = alpha
+                                        }
+                                        .background(hubFill, CircleShape)
+                                        .border(1.5.dp, hubAccent, CircleShape)
+                                )
+                            }
                         }
 
                         Box(
@@ -326,21 +265,12 @@ fun FindMyEarbudsModal(
                                 activeDevice?.deviceType == AudioDeviceType.SPEAKER -> Icons.Rounded.Speaker
                                 else -> Icons.Rounded.Headphones
                             }
-                            AnimatedContent(
-                                targetState = centerIcon,
-                                transitionSpec = {
-                                    MotionTokens.elementEnterTransition()
-                                        .togetherWith(MotionTokens.elementExitTransition())
-                                },
-                                label = "find_hub_icon"
-                            ) { iconVector ->
-                                Icon(
-                                    imageVector = iconVector,
-                                    contentDescription = null,
-                                    tint = hubAccent,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = centerIcon,
+                                contentDescription = null,
+                                tint = hubAccent,
+                                modifier = Modifier.size(28.dp)
+                            )
                         }
                     }
 
@@ -363,33 +293,28 @@ fun FindMyEarbudsModal(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
-                            .graphicsLayer { alpha = playButtonAlphaState.value }
+                            .graphicsLayer { alpha = if (isConnected || isRinging) 1f else 0.45f }
                             .clip(primaryShape)
-                            .background(hubFill)
-                            .border(width = 1.dp, color = hubBorder, shape = primaryShape)
-                            .spatialGlassClickable(enabled = playButtonEnabled) {
-                                currentOnToggleSound(activeDevice?.address.orEmpty())
+                            .background(if (isRinging) tokens.dangerGlassFill else tokens.accentEmeraldGlassFill)
+                            .border(
+                                width = 1.dp,
+                                color = if (isRinging) tokens.dangerGlassBorder else tokens.accentEmeraldGlassBorder,
+                                shape = primaryShape
+                            )
+                            .spatialGlassClickable(enabled = isConnected || isRinging) {
+                                onToggleSound(activeDevice?.address.orEmpty())
                             }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            AnimatedContent(
-                                targetState = isRinging,
-                                transitionSpec = {
-                                    MotionTokens.elementEnterTransition()
-                                        .togetherWith(MotionTokens.elementExitTransition())
-                                },
-                                label = "find_play_btn_icon"
-                            ) { ringingNow ->
-                                Icon(
-                                    imageVector = if (ringingNow) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
-                                    contentDescription = null,
-                                    tint = hubAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = if (isRinging) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                contentDescription = null,
+                                tint = hubAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isRinging) "Stop Sound" else "Play Sound",
@@ -410,7 +335,10 @@ fun FindMyEarbudsModal(
                                 shape = closeShape,
                                 cornerRadiusForSpecular = 16.dp
                             )
-                            .spatialGlassClickable { requestDismiss() }
+                            .spatialGlassClickable {
+                                if (isRinging) onToggleSound(activeDevice?.address.orEmpty())
+                                onDismiss()
+                            }
                     ) {
                         Text(
                             text = "Close",
@@ -421,64 +349,5 @@ fun FindMyEarbudsModal(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SonarPulseWaves(
-    waveFill: Color,
-    waveBorder: Color
-) {
-    // Only instantiated while ringing; State<Float> read inside graphicsLayer avoids recomposition.
-    val sonarTransition = rememberInfiniteTransition(label = "sonar_pulse")
-    val wave1State = sonarTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_1"
-    )
-    val wave2State = sonarTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, delayMillis = 900, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_2"
-    )
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(120.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .graphicsLayer {
-                    val progress = wave1State.value
-                    val s = 1.0f + (0.75f * progress)
-                    scaleX = s
-                    scaleY = s
-                    alpha = (1f - progress) * 0.5f
-                }
-                .background(waveFill, CircleShape)
-                .border(1.5.dp, waveBorder, CircleShape)
-        )
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .graphicsLayer {
-                    val progress = wave2State.value
-                    val s = 1.0f + (0.75f * progress)
-                    scaleX = s
-                    scaleY = s
-                    alpha = (1f - progress) * 0.5f
-                }
-                .background(waveFill, CircleShape)
-                .border(1.5.dp, waveBorder, CircleShape)
-        )
     }
 }

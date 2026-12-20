@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -73,12 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -90,29 +86,6 @@ import com.personal.budspro.service.EqualizerPreset
 import com.personal.budspro.service.HoldCycleMode
 import com.personal.budspro.service.TouchGestureAction
 import com.personal.budspro.service.TouchGestureSlot
-
-private val ControlColorAnimSpec = tween<Color>(
-    durationMillis = 180,
-    easing = FastOutSlowInEasing
-)
-private val SoftSizeSpring = spring(
-    dampingRatio = 0.90f,
-    stiffness = 400f,
-    visibilityThreshold = IntSize.VisibilityThreshold
-)
-private val FastCollapseTween = tween<IntSize>(
-    durationMillis = 160,
-    easing = FastOutLinearInEasing
-)
-private val TabSwitchScaleSpring = spring<Float>(
-    dampingRatio = 0.90f,
-    stiffness = 600f
-)
-private val TabSwitchSlideSpring = spring(
-    dampingRatio = 0.90f,
-    stiffness = 600f,
-    visibilityThreshold = IntOffset.VisibilityThreshold
-)
 
 private enum class SelectedEarbudTab {
     LEFT, RIGHT
@@ -142,12 +115,8 @@ fun T310ExtendedControlsCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val tokens = rememberSpatialGlassTokens(isDark)
     val allStatesMap by EarbudRfcommController.extendedStates.collectAsState()
-
-    val cardEnterSlidePx = remember(density) { with(density) { MotionTokens.CardEnterTranslationY.roundToPx() } }
-    val tabSlidePx = remember(density) { with(density) { 8.dp.roundToPx() } }
 
     val normalizedAddr = deviceAddress.trim().uppercase()
     var selectedEarbudTab by remember { mutableStateOf(SelectedEarbudTab.LEFT) }
@@ -190,12 +159,23 @@ fun T310ExtendedControlsCard(
 
     AnimatedVisibility(
         visible = shouldShowCard,
-        enter = MotionTokens.cardEnterTransition(
-            translationYPx = cardEnterSlidePx,
-            expandVertically = true
+        enter = expandVertically(
+            expandFrom = Alignment.Top,
+            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f)
+        ) + fadeIn(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        ) + scaleIn(
+            initialScale = 0.96f,
+            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f)
         ),
-        exit = MotionTokens.cardExitTransition(
-            shrinkVertically = true
+        exit = shrinkVertically(
+            shrinkTowards = Alignment.Top,
+            animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)
+        ) + fadeOut(
+            animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)
+        ) + scaleOut(
+            targetScale = 0.98f,
+            animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing)
         ),
         modifier = modifier
     ) {
@@ -522,7 +502,8 @@ fun T310ExtendedControlsCard(
                                         .background(tokens.accentEmeraldGlassFill)
                                         .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(10.dp))
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
+                                )
+                                {
                                     Text(
                                         text = "${extState.connectedHostDevices.size} Paired",
                                         style = MaterialTheme.typography.labelMedium,
@@ -697,33 +678,23 @@ fun T310ExtendedControlsCard(
                         // Gesture slots for active earbud tab (per-slot filtered options with Section G motion guidelines)
                         val g = extState.gestures
 
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+
                         AnimatedContent(
                             targetState = selectedEarbudTab,
                             transitionSpec = {
                                 val direction = if (targetState == SelectedEarbudTab.RIGHT) 1 else -1
-                                val enterSlidePx = tabSlidePx * direction
-                                val exitSlidePx = -tabSlidePx * direction
+                                val enterSlidePx = with(density) { (8.dp.toPx() * direction).toInt() }
+                                val exitSlidePx = with(density) { (-8.dp.toPx() * direction).toInt() }
 
-                                (fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
-                                        scaleIn(
-                                            initialScale = 0.97f,
-                                            animationSpec = TabSwitchScaleSpring
-                                        ) +
-                                        slideInHorizontally(
-                                            initialOffsetX = { enterSlidePx },
-                                            animationSpec = TabSwitchSlideSpring
-                                        )
-                                        ).togetherWith(
-                                        fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
-                                                scaleOut(
-                                                    targetScale = 0.98f,
-                                                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
-                                                ) +
-                                                slideOutHorizontally(
-                                                    targetOffsetX = { exitSlidePx },
-                                                    animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
-                                                )
-                                    )
+                                (fadeIn(animationSpec = tween(durationMillis = 200)) +
+                                        scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = 0.90f, stiffness = 600f)) +
+                                        slideInHorizontally(initialOffsetX = { enterSlidePx }, animationSpec = spring(dampingRatio = 0.90f, stiffness = 600f))
+                                ).togetherWith(
+                                    fadeOut(animationSpec = tween(durationMillis = 180)) +
+                                            scaleOut(targetScale = 0.98f, animationSpec = tween(durationMillis = 180)) +
+                                            slideOutHorizontally(targetOffsetX = { exitSlidePx }, animationSpec = tween(durationMillis = 180))
+                                )
                             },
                             label = "earbud_tab_transition"
                         ) { tab ->
@@ -929,11 +900,7 @@ private fun ConnectedDevicesModal(
                                 )
                             }
 
-                            AnimatedVisibility(
-                                visible = isUpdating || isLoading,
-                                enter = MotionTokens.elementEnterTransition(),
-                                exit = MotionTokens.elementExitTransition()
-                            ) {
+                            AnimatedVisibility(visible = isUpdating || isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
@@ -1184,27 +1151,27 @@ private fun EqualizerModeTile(
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "eq_tile_bg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "eq_tile_border"
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "eq_tile_icon"
     )
     val textColor by animateColorAsState(
         targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "eq_tile_text"
     )
     val iconWellColor by animateColorAsState(
         targetValue = if (selected) accentColor.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "eq_tile_icon_well"
     )
 
@@ -1317,27 +1284,28 @@ private fun SpatialGlassSwitch(
 
     val trackColor by animateColorAsState(
         targetValue = if (checked) tokens.accentEmerald else tokens.glassCardBase,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "switch_track_color"
     )
     val trackBorderColor by animateColorAsState(
         targetValue = if (checked) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-        animationSpec = ControlColorAnimSpec,
+        animationSpec = tween(durationMillis = 180),
         label = "switch_track_border"
     )
 
     val thumbTarget = if (checked) 1f else 0f
     val thumbProgress by animateFloatAsState(
         targetValue = thumbTarget,
-        animationSpec = MotionTokens.ResponsiveFloatSpring,
+        animationSpec = spring(
+            dampingRatio = 0.85f,
+            stiffness = 700f
+        ),
         label = "switch_thumb_position"
     )
 
     val shape = CircleShape
-    val density = LocalDensity.current
-    val maxOffsetPx = remember(density) {
-        with(density) { (trackWidth - thumbSize - thumbPadding * 2).toPx() }
-    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val maxOffsetPx = with(density) { (trackWidth - thumbSize - thumbPadding * 2).toPx() }
 
     Box(
         modifier = modifier
@@ -1540,17 +1508,7 @@ private fun GestureActionPickerModal(
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = isUpdating,
-                        enter = expandVertically(
-                            expandFrom = Alignment.Top,
-                            animationSpec = SoftSizeSpring
-                        ) + MotionTokens.elementEnterTransition(),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Top,
-                            animationSpec = FastCollapseTween
-                        ) + MotionTokens.elementExitTransition()
-                    ) {
+                    AnimatedVisibility(visible = isUpdating) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1635,12 +1593,12 @@ private fun GestureActionPickerModal(
                                         visible = showHoldCycleSubList,
                                         enter = expandVertically(
                                             expandFrom = Alignment.Top,
-                                            animationSpec = SoftSizeSpring
-                                        ) + MotionTokens.elementEnterTransition(),
+                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                        ) + fadeIn(animationSpec = tween(durationMillis = 160)),
                                         exit = shrinkVertically(
                                             shrinkTowards = Alignment.Top,
-                                            animationSpec = FastCollapseTween
-                                        ) + MotionTokens.elementExitTransition()
+                                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                        ) + fadeOut(animationSpec = tween(durationMillis = 120))
                                     ) {
                                         Column(
                                             modifier = Modifier
