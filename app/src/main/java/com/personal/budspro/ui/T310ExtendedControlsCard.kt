@@ -1241,7 +1241,7 @@ private fun SpatialGlassSwitch(
     val thumbPadding = 3.dp
 
     val trackColor by animateColorAsState(
-        targetValue = if (checked) tokens.accentEmerald else tokens.glassCardBase,
+        targetValue = if (checked) tokens.accentEmerald else tokens.glassRecessedWell,
         animationSpec = tween(durationMillis = 180),
         label = "switch_track_color"
     )
@@ -1287,6 +1287,7 @@ private fun SpatialGlassSwitch(
                 }
                 .clip(CircleShape)
                 .background(Color.White)
+                .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
         )
     }
 }

@@ -1123,6 +1123,8 @@ private fun EarbudsPhotoStage(
         val leftBudPainter = painterResource(id = R.drawable.earbuds_left)
         val rightBudPainter = painterResource(id = R.drawable.earbuds_right)
 
+
+
         Box(
             modifier = Modifier.size(width = stageWidthDp, height = stageHeightDp)
         ) {
