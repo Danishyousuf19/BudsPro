@@ -1031,7 +1031,7 @@ fun MainScreen() {
                         }
 
                         // Popup Customization Sliders
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             MaterialStudioSlider(
                                 label = "Popup Width",
                                 valueText = "${(widthPercent * 100).roundToInt()}%",
@@ -1601,6 +1601,7 @@ private fun MaterialStudioSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = range,
+            modifier = Modifier.height(26.dp),
             colors = SliderDefaults.colors(
                 thumbColor = tokens.textPrimary,
                 activeTrackColor = tokens.accentEmeraldHighlight,
@@ -1609,11 +1610,11 @@ private fun MaterialStudioSlider(
             thumb = {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(16.dp)
                         .spatialGlassElevatedPill(
                             tokens = tokens,
                             shape = CircleShape,
-                            cornerRadiusForSpecular = 9.dp
+                            cornerRadiusForSpecular = 8.dp
                         )
                 )
             },
@@ -1623,7 +1624,7 @@ private fun MaterialStudioSlider(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(8.dp)
                         .clip(CircleShape)
                         .background(tokens.glassRecessedWell)
                         .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
@@ -1631,7 +1632,7 @@ private fun MaterialStudioSlider(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fraction)
-                            .height(5.dp)
+                            .height(8.dp)
                             .clip(CircleShape)
                             .background(activeBrush)
                     )

@@ -675,61 +675,29 @@ fun T310ExtendedControlsCard(
                             }
                         }
 
-                        // Gesture slots for active earbud tab (per-slot filtered options with Section G motion guidelines)
+                        // Gesture slots for active earbud tab
                         val g = extState.gestures
 
-                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val isLeft = selectedEarbudTab == SelectedEarbudTab.LEFT
+                            val earbudPrefix = if (isLeft) "Left Earbud" else "Right Earbud"
 
-                        AnimatedContent(
-                            targetState = selectedEarbudTab,
-                            transitionSpec = {
-                                val direction = if (targetState == SelectedEarbudTab.RIGHT) 1 else -1
-                                val enterSlidePx = with(density) { (8.dp.toPx() * direction).toInt() }
-                                val exitSlidePx = with(density) { (-8.dp.toPx() * direction).toInt() }
-
-                                (fadeIn(animationSpec = tween(durationMillis = 200)) +
-                                        scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = 0.90f, stiffness = 600f)) +
-                                        slideInHorizontally(initialOffsetX = { enterSlidePx }, animationSpec = spring(dampingRatio = 0.90f, stiffness = 600f))
-                                ).togetherWith(
-                                    fadeOut(animationSpec = tween(durationMillis = 180)) +
-                                            scaleOut(targetScale = 0.98f, animationSpec = tween(durationMillis = 180)) +
-                                            slideOutHorizontally(targetOffsetX = { exitSlidePx }, animationSpec = tween(durationMillis = 180))
-                                )
-                            },
-                            label = "earbud_tab_transition"
-                        ) { tab ->
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val isLeft = tab == SelectedEarbudTab.LEFT
-                                val earbudPrefix = if (isLeft) "Left Earbud" else "Right Earbud"
-
-                                TouchGestureSlot.entries.forEach { slot ->
-                                    val isAncCycleHold = slot == TouchGestureSlot.LONG_PRESS &&
-                                            extState.supportsHoldCycle &&
-                                            g.rawCodeFor(isLeft, slot) == null &&
-                                            g.actionFor(isLeft, slot) == TouchGestureAction.ANC_CYCLE
-                                    val cycleSummary = if (isAncCycleHold) {
-                                        HoldCycleMode.formatMask(extState.holdCycleMask)
-                                    } else {
-                                        null
-                                    }
-
-                                    ModernGestureSlotTile(
-                                        triggerLabel = slot.label,
-                                        actionLabel = g.displayLabel(isLeft, slot),
-                                        subtitle = cycleSummary,
-                                        tokens = tokens,
-                                        enabled = canModify,
-                                        onClick = {
-                                            if (controlsInteractive) {
-                                                activePickerTarget = ActiveGesturePickerTarget(
-                                                    slotTitle = "$earbudPrefix • ${slot.label}",
-                                                    isLeft = isLeft,
-                                                    slot = slot
-                                                )
-                                            }
+                            TouchGestureSlot.entries.forEach { slot ->
+                                ModernGestureSlotTile(
+                                    triggerLabel = slot.label,
+                                    actionLabel = g.displayLabel(isLeft, slot),
+                                    tokens = tokens,
+                                    enabled = canModify,
+                                    onClick = {
+                                        if (controlsInteractive) {
+                                            activePickerTarget = ActiveGesturePickerTarget(
+                                                slotTitle = "$earbudPrefix • ${slot.label}",
+                                                isLeft = isLeft,
+                                                slot = slot
+                                            )
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
                         }
 
@@ -1159,20 +1127,10 @@ private fun EqualizerModeTile(
         animationSpec = tween(durationMillis = 180),
         label = "eq_tile_border"
     )
-    val iconTint by animateColorAsState(
+    val contentColor by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
         animationSpec = tween(durationMillis = 180),
-        label = "eq_tile_icon"
-    )
-    val textColor by animateColorAsState(
-        targetValue = if (selected) tokens.textPrimary else tokens.textSecondary,
-        animationSpec = tween(durationMillis = 180),
-        label = "eq_tile_text"
-    )
-    val iconWellColor by animateColorAsState(
-        targetValue = if (selected) accentColor.copy(alpha = 0.14f) else Color.Transparent,
-        animationSpec = tween(durationMillis = 180),
-        label = "eq_tile_icon_well"
+        label = "eq_tile_content"
     )
 
     Row(
@@ -1190,12 +1148,12 @@ private fun EqualizerModeTile(
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(iconWellColor)
+                .background(Color.Transparent)
         ) {
             Icon(
                 imageVector = preset.icon(),
                 contentDescription = preset.label,
-                tint = iconTint,
+                tint = contentColor,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1204,7 +1162,7 @@ private fun EqualizerModeTile(
             text = preset.label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            color = textColor,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1337,7 +1295,6 @@ private fun SpatialGlassSwitch(
 private fun ModernGestureSlotTile(
     triggerLabel: String,
     actionLabel: String,
-    subtitle: String? = null,
     tokens: SpatialGlassTokens,
     enabled: Boolean,
     onClick: () -> Unit
@@ -1363,15 +1320,6 @@ private fun ModernGestureSlotTile(
                 fontWeight = FontWeight.Bold,
                 color = tokens.textPrimary
             )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
 
         Spacer(modifier = Modifier.width(8.dp))
