@@ -26,27 +26,42 @@ object FastPairBatteryRepository {
     private const val CACHE_TTL_MS = 30_000L
     private const val POPUP_COOLDOWN_MS = 30_000L
 
+    private data class GlobalBatteryEntry(
+        val deviceKey: String,
+        val readings: ParsedBatteryReadings
+    )
+
     private val readingsByName = ConcurrentHashMap<String, ParsedBatteryReadings>()
-    private var lastGlobalReadings: ParsedBatteryReadings? = null
+
+    @Volatile
+    private var lastGlobalEntry: GlobalBatteryEntry? = null
+
+    @Volatile
     private var lastPopupTriggerElapsedMs: Long = 0L
 
     fun updateFromNotification(deviceTitle: String?, readings: ParsedBatteryReadings) {
         if (!readings.hasAnySeparate()) return
-        lastGlobalReadings = readings
         val key = normalizeName(deviceTitle)
         if (key.isNotEmpty()) {
             readingsByName[key] = readings
         }
+        lastGlobalEntry = GlobalBatteryEntry(deviceKey = key, readings = readings)
     }
 
     fun clear(deviceName: String? = null) {
-        lastGlobalReadings = null
         if (deviceName.isNullOrBlank()) {
+            lastGlobalEntry = null
             readingsByName.clear()
         } else {
             val key = normalizeName(deviceName)
             if (key.isNotEmpty()) {
                 readingsByName.remove(key)
+                val currentGlobal = lastGlobalEntry
+                if (currentGlobal != null &&
+                    (currentGlobal.deviceKey == key || currentGlobal.deviceKey.isEmpty())
+                ) {
+                    lastGlobalEntry = null
+                }
             }
         }
     }
@@ -68,14 +83,13 @@ object FastPairBatteryRepository {
         val key = normalizeName(deviceName)
         if (key.isNotEmpty()) {
             val cached = readingsByName[key]
-            if (cached != null && now - cached.updatedAtElapsedMs <= CACHE_TTL_MS) {
-                return cached
+            if (cached != null) {
+                if (now - cached.updatedAtElapsedMs <= CACHE_TTL_MS) {
+                    return cached
+                } else {
+                    readingsByName.remove(key, cached)
+                }
             }
-        }
-
-        val recentGlobal = lastGlobalReadings
-        if (recentGlobal != null && now - recentGlobal.updatedAtElapsedMs <= CACHE_TTL_MS) {
-            return recentGlobal
         }
 
         if (device != null) {
@@ -84,6 +98,14 @@ object FastPairBatteryRepository {
                 if (key.isNotEmpty()) readingsByName[key] = meta
                 return meta
             }
+        }
+
+        val globalEntry = lastGlobalEntry
+        if (globalEntry != null &&
+            now - globalEntry.readings.updatedAtElapsedMs <= CACHE_TTL_MS &&
+            (globalEntry.deviceKey.isEmpty() || key.isEmpty() || globalEntry.deviceKey == key)
+        ) {
+            return globalEntry.readings
         }
 
         return null

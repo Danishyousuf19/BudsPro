@@ -54,8 +54,7 @@ fun BudsHeroBatteryCard(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardBg = if (isDark) Color(0xFF111113) else Color.White
-    val cardBorder = if (isDark) Color(0xFF27272A) else Color(0xFFE2E8F0)
+    val tokens = rememberSpatialGlassTokens(isDark)
     val accentRing = if (isDark) Color.White else Color(0xFF2563EB)
 
     val hasSeparateBudsData = telemetry.casePercent != null ||
@@ -77,9 +76,7 @@ fun BudsHeroBatteryCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(cardBg)
-            .border(1.dp, cardBorder, RoundedCornerShape(24.dp))
+            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
             .clickable { onRefreshClick() }
             .padding(vertical = 20.dp, horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -244,8 +241,7 @@ fun FindMyEarbudsModal(
     onToggleSound: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val dialogBg = if (isDark) Color(0xFF111113) else Color.White
-    val dialogBorder = if (isDark) Color(0xFF27272A) else Color(0xFFE2E8F0)
+    val tokens = rememberSpatialGlassTokens(isDark)
     val titleColor = if (isDark) Color.White else Color(0xFF0F172A)
     val bodyColor = if (isDark) Color(0xFFA1A1AA) else Color(0xFF475569)
 
@@ -267,9 +263,7 @@ fun FindMyEarbudsModal(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(dialogBg)
-                .border(1.dp, dialogBorder, RoundedCornerShape(24.dp))
+                .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp, isModal = true)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)

@@ -273,12 +273,12 @@ fun EarbudsPopupContent(
     val borderBrush = if (isDark) {
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = 0.34f),
-                0.18f to Color.White.copy(alpha = 0.08f),
-                0.32f to Color.White.copy(alpha = 0.015f),
-                0.68f to Color.White.copy(alpha = 0.015f),
-                0.82f to Color.White.copy(alpha = 0.08f),
-                1.00f to Color.White.copy(alpha = 0.34f)
+                0.00f to Color.White.copy(alpha = 0.40f),
+                0.23f to Color.White.copy(alpha = 0.15f),
+                0.37f to Color.White.copy(alpha = 0.06f),
+                0.63f to Color.White.copy(alpha = 0.06f),
+                0.77f to Color.White.copy(alpha = 0.15f),
+                1.00f to Color.White.copy(alpha = 0.40f)
             ),
             start = Offset.Zero,
             end = Offset.Infinite
@@ -286,12 +286,12 @@ fun EarbudsPopupContent(
     } else {
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFF1E293B).copy(alpha = 0.85f),
-                0.22f to Color(0xFF334155).copy(alpha = 0.55f),
-                0.38f to Color(0xFF64748B).copy(alpha = 0.14f),
-                0.62f to Color(0xFF64748B).copy(alpha = 0.14f),
-                0.78f to Color(0xFF334155).copy(alpha = 0.55f),
-                1.00f to Color(0xFF1E293B).copy(alpha = 0.85f)
+                0.00f to Color(0xFF1E293B).copy(alpha = 0.88f),
+                0.25f to Color(0xFF334155).copy(alpha = 0.60f),
+                0.40f to Color(0xFF64748B).copy(alpha = 0.21f),
+                0.60f to Color(0xFF64748B).copy(alpha = 0.21f),
+                0.75f to Color(0xFF334155).copy(alpha = 0.60f),
+                1.00f to Color(0xFF1E293B).copy(alpha = 0.88f)
             ),
             start = Offset.Zero,
             end = Offset.Infinite

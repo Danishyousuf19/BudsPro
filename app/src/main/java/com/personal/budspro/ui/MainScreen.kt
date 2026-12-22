@@ -401,11 +401,7 @@ fun MainScreen() {
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = CircleShape,
-                                    cornerRadiusForSpecular = 18.dp
-                                )
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable {
                                     findTargetAddress = activeDeviceTelemetry.address.ifBlank {
                                         connectedDevices.firstOrNull {
@@ -431,11 +427,7 @@ fun MainScreen() {
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = CircleShape,
-                                    cornerRadiusForSpecular = 18.dp
-                                )
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable {
                                     showPopupAppearanceDialog = true
                                 }
@@ -452,11 +444,7 @@ fun MainScreen() {
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .spatialGlassElevatedPill(
-                                    tokens = tokens,
-                                    shape = CircleShape,
-                                    cornerRadiusForSpecular = 18.dp
-                                )
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable {
                                     darkOverride = !isDark
                                 }
@@ -544,11 +532,7 @@ fun MainScreen() {
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(34.dp)
-                                    .spatialGlassElevatedPill(
-                                        tokens = tokens,
-                                        shape = CircleShape,
-                                        cornerRadiusForSpecular = 17.dp
-                                    )
+                                    .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                     .spatialGlassClickable {
                                         openDevicePicker()
                                     }
@@ -813,9 +797,7 @@ fun MainScreen() {
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.glassRecessedWell)
-                                        .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                        .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                         .spatialGlassClickable { showDevicePicker = false }
                                 ) {
                                     Icon(
@@ -1016,9 +998,7 @@ fun MainScreen() {
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.glassRecessedWell)
-                                    .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                    .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                     .spatialGlassClickable { showPopupAppearanceDialog = false }
                             ) {
                                 Icon(

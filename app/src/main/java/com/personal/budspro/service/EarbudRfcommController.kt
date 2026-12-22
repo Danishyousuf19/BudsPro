@@ -290,6 +290,8 @@ object EarbudRfcommController {
     private const val DEBUG_TAG = "BUDS_DEBUG"
     private const val CACHE_TTL_MS = 60_000L
     private const val EXT_PREFS_NAME = "buds_extended_protocol_prefs"
+    private const val PLACEHOLDER_BLUETOOTH_NAME = "Bluetooth Audio"
+    private const val PLACEHOLDER_DISCONNECTED_NAME = "No Device Connected"
 
     // Handshake-gated pipelined pacing & two-stage recovery tuning
     private const val HANDSHAKE_WAIT_MS = 180L
@@ -362,6 +364,7 @@ object EarbudRfcommController {
     private val snapshotLock = Any()
     private val seqCounter = AtomicInteger(0x13)
     private val sessionSeq = AtomicLong(0L)
+    private val connectionEpoch = AtomicLong(0L)
     private var monitorJob: Job? = null
     private var ringJob: Job? = null
     private var ringingAddress: String? = null
@@ -470,6 +473,17 @@ object EarbudRfcommController {
 
     private fun normAddr(address: String): String = address.trim().uppercase()
 
+    // Matches FastPairBatteryRepository.normalizeName so per-device cache lookups/clears stay aligned
+    private fun normNameKey(name: String?): String =
+        name?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: ""
+
+    private fun String?.realDeviceNameOrNull(): String? =
+        this?.takeIf {
+            it.isNotBlank() &&
+                    it != PLACEHOLDER_BLUETOOTH_NAME &&
+                    it != PLACEHOLDER_DISCONNECTED_NAME
+        }
+
     private fun nextExtSeq(): Byte = (seqCounter.getAndIncrement() and 0xFF).toByte()
 
     private fun isSessionCurrent(key: String, sessionId: Long): Boolean =
@@ -505,20 +519,39 @@ object EarbudRfcommController {
     }
 
     fun onDeviceDisconnected(address: String?) {
-        if (!address.isNullOrBlank()) {
-            val key = normAddr(address)
-            activeSessionIds.remove(key)
-            streamJobs.remove(key)?.cancel()
-            closeSocketFor(key)
-            sessionTelemetry.remove(key)
-            deviceAncModes.remove(key)
-            deviceAncSupported.remove(key)
-            fetchingAddresses.remove(key)
-            ancUpdatingAddresses.remove(key)
-            ancErrors.remove(key)
-            persistJobs.remove(key)?.cancel()
-            failAllPendingAcks(key)
-            resetLiveExtSync(key)
+        val targetKey = address?.takeIf { it.isNotBlank() }?.let(::normAddr)
+        if (targetKey != null) {
+            // Resolve the real device name before clearing per-device telemetry so we only clear
+            // FastPairBatteryRepository for this device (never wiping still-connected earbuds).
+            val disconnectedName = sessionTelemetry[targetKey]?.deviceName.realDeviceNameOrNull()
+                ?: _connectedDevices.value.firstOrNull { normAddr(it.address) == targetKey }
+                    ?.deviceName.realDeviceNameOrNull()
+                ?: resolveRemoteDeviceName(targetKey)
+
+            activeSessionIds.remove(targetKey)
+            streamJobs.remove(targetKey)?.cancel()
+            closeSocketFor(targetKey)
+            sessionTelemetry.remove(targetKey)
+            deviceAncModes.remove(targetKey)
+            deviceAncSupported.remove(targetKey)
+            fetchingAddresses.remove(targetKey)
+            ancUpdatingAddresses.remove(targetKey)
+            ancErrors.remove(targetKey)
+            persistJobs.remove(targetKey)?.cancel()
+            failAllPendingAcks(targetKey)
+            resetLiveExtSync(targetKey)
+
+            val nameKey = normNameKey(disconnectedName)
+            val nameStillConnected = nameKey.isNotEmpty() && (
+                    _connectedDevices.value.any {
+                        normAddr(it.address) != targetKey && normNameKey(it.deviceName) == nameKey
+                    } || sessionTelemetry.any { (k, v) ->
+                        k != targetKey && normNameKey(v.deviceName) == nameKey
+                    }
+                    )
+            if (nameKey.isNotEmpty() && !nameStillConnected) {
+                FastPairBatteryRepository.clear(disconnectedName)
+            }
         } else {
             activeSessionIds.clear()
             streamJobs.values.forEach { it.cancel() }
@@ -534,14 +567,23 @@ object EarbudRfcommController {
             persistJobs.clear()
             failAllPendingAcks()
             resetAllLiveExtSync()
+            FastPairBatteryRepository.clear()
         }
-        FastPairBatteryRepository.clear()
         synchronized(snapshotLock) {
-            _connectedDevices.value = _connectedDevices.value.filterNot {
-                !address.isNullOrBlank() && it.address.equals(address, ignoreCase = true)
-            }
-            if (_connectedDevices.value.isEmpty()) {
+            connectionEpoch.incrementAndGet()
+            if (targetKey == null) {
+                _connectedDevices.value = emptyList()
                 _telemetry.value = LiveBudsTelemetry()
+            } else {
+                val remaining = _connectedDevices.value.filterNot {
+                    normAddr(it.address) == targetKey
+                }
+                _connectedDevices.value = remaining
+                if (remaining.isEmpty()) {
+                    _telemetry.value = LiveBudsTelemetry()
+                } else if (normAddr(_telemetry.value.address) == targetKey) {
+                    _telemetry.value = remaining.first()
+                }
             }
         }
     }
@@ -715,6 +757,8 @@ object EarbudRfcommController {
 
         scope.launch {
             ancMutex.withLock {
+                if (!ancUpdatingAddresses.contains(key)) return@withLock
+
                 val seq = nextExtSeq()
                 val seqInt = seq.toInt() and 0xFF
                 val qSeq = nextExtSeq()
@@ -841,7 +885,7 @@ object EarbudRfcommController {
                     else -> false
                 }
                 unregisterPendingAck(pending)
-                ancUpdatingAddresses.remove(key)
+                if (!ancUpdatingAddresses.remove(key)) return@withLock
 
                 if (confirmed) {
                     val confirmedMode = deviceAncModes[key] ?: previousMode
@@ -915,6 +959,8 @@ object EarbudRfcommController {
         streamJobs.values.forEach { it.cancel() }
         streamJobs.clear()
         fetchingAddresses.clear()
+        ancUpdatingAddresses.clear()
+        ancErrors.clear()
         _isFetching.value = false
         closeAllSockets()
         sessionTelemetry.clear()
@@ -926,6 +972,7 @@ object EarbudRfcommController {
         resetAllLiveExtSync()
         FastPairBatteryRepository.clear()
         synchronized(snapshotLock) {
+            connectionEpoch.incrementAndGet()
             _connectedDevices.value = emptyList()
             _telemetry.value = LiveBudsTelemetry()
         }
@@ -943,6 +990,7 @@ object EarbudRfcommController {
             != PackageManager.PERMISSION_GRANTED
         ) {
             synchronized(snapshotLock) {
+                connectionEpoch.incrementAndGet()
                 _connectedDevices.value = emptyList()
                 _telemetry.value = LiveBudsTelemetry()
             }
@@ -959,9 +1007,16 @@ object EarbudRfcommController {
             sessionTelemetry.clear()
             deviceAncModes.clear()
             deviceAncSupported.clear()
+            fetchingAddresses.clear()
+            ancUpdatingAddresses.clear()
+            ancErrors.clear()
+            persistJobs.values.forEach { it.cancel() }
+            persistJobs.clear()
             failAllPendingAcks()
             resetAllLiveExtSync()
+            FastPairBatteryRepository.clear()
             synchronized(snapshotLock) {
+                connectionEpoch.incrementAndGet()
                 _connectedDevices.value = emptyList()
                 _telemetry.value = LiveBudsTelemetry()
             }
@@ -981,9 +1036,16 @@ object EarbudRfcommController {
             sessionTelemetry.clear()
             deviceAncModes.clear()
             deviceAncSupported.clear()
+            fetchingAddresses.clear()
+            ancUpdatingAddresses.clear()
+            ancErrors.clear()
+            persistJobs.values.forEach { it.cancel() }
+            persistJobs.clear()
             failAllPendingAcks()
             resetAllLiveExtSync()
+            FastPairBatteryRepository.clear()
             synchronized(snapshotLock) {
+                connectionEpoch.incrementAndGet()
                 _connectedDevices.value = emptyList()
                 _telemetry.value = LiveBudsTelemetry()
             }
@@ -991,15 +1053,39 @@ object EarbudRfcommController {
         }
 
         val activeNormAddresses = connectedBonded.map { normAddr(it.address) }.toSet()
+        // Prune stale Fast Pair battery entries for disconnected devices whose name is no longer connected
+        val activeNameKeys = connectedBonded.mapNotNull { dev ->
+            normNameKey(runCatching { dev.name }.getOrNull().realDeviceNameOrNull())
+                .takeIf { it.isNotEmpty() }
+        }.toSet()
+        val staleDeviceNames = (
+                sessionTelemetry.entries.filter { it.key !in activeNormAddresses }.map { it.value.deviceName } +
+                        _connectedDevices.value.filter { normAddr(it.address) !in activeNormAddresses }.map { it.deviceName }
+                )
+            .mapNotNull { it.realDeviceNameOrNull() }
+            .filter { name ->
+                val nk = normNameKey(name)
+                nk.isNotEmpty() && nk !in activeNameKeys
+            }
+            .distinctBy { normNameKey(it) }
+        staleDeviceNames.forEach { FastPairBatteryRepository.clear(it) }
+
         sessionTelemetry.keys.retainAll(activeNormAddresses)
         deviceAncModes.keys.retainAll(activeNormAddresses)
         deviceAncSupported.keys.retainAll(activeNormAddresses)
+        fetchingAddresses.retainAll(activeNormAddresses)
+        ancUpdatingAddresses.retainAll(activeNormAddresses)
+        ancErrors.keys.retainAll(activeNormAddresses)
         val staleSessionKeys = activeSessionIds.keys.filter { it !in activeNormAddresses }
         staleSessionKeys.forEach { staleKey ->
             activeSessionIds.remove(staleKey)
             streamJobs.remove(staleKey)?.cancel()
             closeSocketFor(staleKey)
+            persistJobs.remove(staleKey)?.cancel()
+            failAllPendingAcks(staleKey)
         }
+        val stalePendingKeys = pendingCommandAcks.keys.filter { it !in activeNormAddresses }
+        stalePendingKeys.forEach { failAllPendingAcks(it) }
         val staleExtKeys = synchronized(extStateLock) {
             extendedDeviceStates.keys.filter { it !in activeNormAddresses }
         }
@@ -1019,7 +1105,7 @@ object EarbudRfcommController {
         extPrefs(context)
 
         targetDevices.forEach { fetchingAddresses.add(normAddr(it.address)) }
-        publishSnapshot(connectedBonded, preferredAddress)
+        publishSnapshot(preferredAddress)
 
         if (keepAliveInForeground) {
             val startupSignals = ArrayList<CompletableDeferred<Unit>>(targetDevices.size)
@@ -1045,7 +1131,6 @@ object EarbudRfcommController {
                             key = key,
                             sessionId = sessionId,
                             cachedDevName = devName,
-                            allConnected = connectedBonded,
                             preferredAddress = preferredAddress,
                             startupReady = signal
                         )
@@ -1065,133 +1150,145 @@ object EarbudRfcommController {
                 fetchingAddresses.remove(normAddr(dev.address)) || acc
             }
             if (clearedAny) {
-                publishSnapshot(connectedBonded, preferredAddress)
+                publishSnapshot(preferredAddress)
             }
         } else {
             val jobs = targetDevices.map { dev ->
                 scope.launch {
-                    queryDeviceOnceForPopup(dev, connectedBonded, preferredAddress)
+                    queryDeviceOnceForPopup(dev, preferredAddress)
                 }
             }
             jobs.forEach { it.join() }
             targetDevices.forEach { fetchingAddresses.remove(normAddr(it.address)) }
-            publishSnapshot(connectedBonded, preferredAddress)
+            publishSnapshot(preferredAddress)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun publishSnapshot(
-        devices: List<BluetoothDevice>,
-        preferredAddress: String?
-    ) {
-        synchronized(snapshotLock) {
-            if (devices.isEmpty()) {
-                _connectedDevices.value = emptyList()
-                _telemetry.value = LiveBudsTelemetry()
-                return
-            }
+    private fun publishSnapshot(preferredAddress: String?) {
+        repeat(2) { attempt ->
+            val epochBefore = connectionEpoch.get()
+            val devices = getLiveConnectedDevices() ?: return
+            var retry = false
 
-            val now = System.currentTimeMillis()
-            val list = devices.map { dev ->
-                val addr = dev.address
-                val key = normAddr(addr)
-                val devName = runCatching { dev.name }.getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "Bluetooth Audio"
-
-                val rfcomm = sessionTelemetry[key]?.takeIf { now - it.updatedAtMs <= CACHE_TTL_MS }
-                val fastPair = FastPairBatteryRepository.resolveReadings(dev, devName)
-                val metaLeft = readIntMetadata(dev, METADATA_UNTETHERED_LEFT_BATTERY)
-                val metaRight = readIntMetadata(dev, METADATA_UNTETHERED_RIGHT_BATTERY)
-                val metaCase = readIntMetadata(dev, METADATA_UNTETHERED_CASE_BATTERY)
-                val metaLeftCharging = readBoolMetadata(dev, METADATA_UNTETHERED_LEFT_CHARGING)
-                val metaRightCharging = readBoolMetadata(dev, METADATA_UNTETHERED_RIGHT_CHARGING)
-                val metaCaseCharging = readBoolMetadata(dev, METADATA_UNTETHERED_CASE_CHARGING)
-                val hfpPct = readHfpBatteryLevel(dev)
-
-                val hasSeparateBuds = (rfcomm?.leftPercent != null || rfcomm?.rightPercent != null || rfcomm?.casePercent != null) ||
-                        (fastPair?.left != null || fastPair?.right != null || fastPair?.case != null) ||
-                        (metaLeft != null || metaRight != null || metaCase != null)
-
-                val deviceType = AudioDeviceClassifier.classify(
-                    device = dev,
-                    deviceName = devName,
-                    hasSeparateBudsData = hasSeparateBuds
-                )
-
-                val left = when {
-                    deviceType != AudioDeviceType.TWS_EARBUDS -> null
-                    rfcomm != null -> rfcomm.leftPercent
-                    (fastPair?.left != null || metaLeft != null) -> fastPair?.left ?: metaLeft
-                    else -> hfpPct
-                }
-                val right = when {
-                    deviceType != AudioDeviceType.TWS_EARBUDS -> null
-                    rfcomm != null -> rfcomm.rightPercent
-                    (fastPair?.right != null || metaRight != null) -> fastPair?.right ?: metaRight
-                    else -> hfpPct
-                }
-                val casePct = if (deviceType == AudioDeviceType.TWS_EARBUDS) {
-                    if (rfcomm != null) rfcomm.casePercent else (fastPair?.case ?: metaCase)
+            synchronized(snapshotLock) {
+                if (connectionEpoch.get() != epochBefore) {
+                    if (attempt == 0) {
+                        retry = true
+                    } else {
+                        return
+                    }
+                } else if (devices.isEmpty()) {
+                    _connectedDevices.value = emptyList()
+                    _telemetry.value = LiveBudsTelemetry()
+                    return
                 } else {
-                    null
+                    val now = System.currentTimeMillis()
+                    val list = devices.map { dev ->
+                        val addr = dev.address
+                        val key = normAddr(addr)
+                        val rawDevName = runCatching { dev.name }.getOrNull().realDeviceNameOrNull()
+                        val devName = rawDevName ?: PLACEHOLDER_BLUETOOTH_NAME
+
+                        val rfcomm = sessionTelemetry[key]?.takeIf { now - it.updatedAtMs <= CACHE_TTL_MS }
+                        // Only query FastPairBatteryRepository with a real device name so unnamed devices
+                        // never pollute readingsByName or inherit another device's global fallback.
+                        val fastPair = rawDevName?.let { FastPairBatteryRepository.resolveReadings(dev, it) }
+                        val metaLeft = readIntMetadata(dev, METADATA_UNTETHERED_LEFT_BATTERY)
+                        val metaRight = readIntMetadata(dev, METADATA_UNTETHERED_RIGHT_BATTERY)
+                        val metaCase = readIntMetadata(dev, METADATA_UNTETHERED_CASE_BATTERY)
+                        val metaLeftCharging = readBoolMetadata(dev, METADATA_UNTETHERED_LEFT_CHARGING)
+                        val metaRightCharging = readBoolMetadata(dev, METADATA_UNTETHERED_RIGHT_CHARGING)
+                        val metaCaseCharging = readBoolMetadata(dev, METADATA_UNTETHERED_CASE_CHARGING)
+                        val hfpPct = readHfpBatteryLevel(dev)
+
+                        val hasSeparateBuds = (rfcomm?.leftPercent != null || rfcomm?.rightPercent != null || rfcomm?.casePercent != null) ||
+                                (fastPair?.left != null || fastPair?.right != null || fastPair?.case != null) ||
+                                (metaLeft != null || metaRight != null || metaCase != null)
+
+                        val deviceType = AudioDeviceClassifier.classify(
+                            device = dev,
+                            deviceName = devName,
+                            hasSeparateBudsData = hasSeparateBuds
+                        )
+
+                        val left = when {
+                            deviceType != AudioDeviceType.TWS_EARBUDS -> null
+                            rfcomm != null -> rfcomm.leftPercent
+                            (fastPair?.left != null || metaLeft != null) -> fastPair?.left ?: metaLeft
+                            else -> hfpPct
+                        }
+                        val right = when {
+                            deviceType != AudioDeviceType.TWS_EARBUDS -> null
+                            rfcomm != null -> rfcomm.rightPercent
+                            (fastPair?.right != null || metaRight != null) -> fastPair?.right ?: metaRight
+                            else -> hfpPct
+                        }
+                        val casePct = if (deviceType == AudioDeviceType.TWS_EARBUDS) {
+                            if (rfcomm != null) rfcomm.casePercent else (fastPair?.case ?: metaCase)
+                        } else {
+                            null
+                        }
+                        val unified = hfpPct ?: left ?: right
+
+                        val isCharging = (rfcomm?.caseCharging == true) ||
+                                (fastPair?.isCharging == true) ||
+                                metaCaseCharging
+                        val leftInCase = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
+                                ((rfcomm?.leftInCase == true) || (metaLeftCharging && casePct != null))
+                        val rightInCase = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
+                                ((rfcomm?.rightInCase == true) || (metaRightCharging && casePct != null))
+
+                        val isItemFetching = fetchingAddresses.contains(key)
+                        val ancSupported = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
+                                (deviceAncSupported[key] == true)
+                        val currentAnc = deviceAncModes[key] ?: rfcomm?.ancMode ?: AncMode.OFF
+
+                        LiveBudsTelemetry(
+                            address = addr,
+                            isConnected = true,
+                            isFetching = isItemFetching,
+                            deviceName = devName,
+                            deviceType = deviceType,
+                            unifiedPercent = unified,
+                            leftPercent = left,
+                            rightPercent = right,
+                            casePercent = casePct,
+                            leftInCase = leftInCase,
+                            rightInCase = rightInCase,
+                            caseCharging = isCharging,
+                            isRinging = _telemetry.value.isRinging && (ringingAddress == null || ringingAddress.equals(addr, ignoreCase = true)),
+                            supportsAnc = ancSupported,
+                            ancMode = currentAnc,
+                            isAncUpdating = ancUpdatingAddresses.contains(key),
+                            ancError = ancErrors[key],
+                            connectionNote = if (isItemFetching) "Syncing..." else "Connected",
+                            updatedAtMs = rfcomm?.updatedAtMs
+                                ?: if (unified != null || left != null || right != null || casePct != null) now else 0L
+                        )
+                    }
+
+                    val sortedList = list.sortedWith(
+                        compareByDescending<LiveBudsTelemetry> {
+                            !preferredAddress.isNullOrBlank() && it.address.equals(preferredAddress, ignoreCase = true)
+                        }.thenByDescending {
+                            it.deviceType == AudioDeviceType.TWS_EARBUDS
+                        }.thenByDescending {
+                            (it.leftPercent != null || it.rightPercent != null || it.casePercent != null || it.unifiedPercent != null)
+                        }.thenByDescending {
+                            it.isConnected
+                        }
+                    )
+
+                    _connectedDevices.value = sortedList
+                    val primary = sortedList.firstOrNull {
+                        !preferredAddress.isNullOrBlank() && it.address.equals(preferredAddress, ignoreCase = true)
+                    } ?: sortedList.first()
+                    _telemetry.value = primary
+                    return
                 }
-                val unified = hfpPct ?: left ?: right
-
-                val isCharging = (rfcomm?.caseCharging == true) ||
-                        (fastPair?.isCharging == true) ||
-                        metaCaseCharging
-                val leftInCase = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
-                        ((rfcomm?.leftInCase == true) || (metaLeftCharging && casePct != null))
-                val rightInCase = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
-                        ((rfcomm?.rightInCase == true) || (metaRightCharging && casePct != null))
-
-                val isItemFetching = fetchingAddresses.contains(key)
-                val ancSupported = (deviceType == AudioDeviceType.TWS_EARBUDS) &&
-                        (deviceAncSupported[key] == true)
-                val currentAnc = deviceAncModes[key] ?: rfcomm?.ancMode ?: AncMode.OFF
-
-                LiveBudsTelemetry(
-                    address = addr,
-                    isConnected = true,
-                    isFetching = isItemFetching,
-                    deviceName = devName,
-                    deviceType = deviceType,
-                    unifiedPercent = unified,
-                    leftPercent = left,
-                    rightPercent = right,
-                    casePercent = casePct,
-                    leftInCase = leftInCase,
-                    rightInCase = rightInCase,
-                    caseCharging = isCharging,
-                    isRinging = _telemetry.value.isRinging && (ringingAddress == null || ringingAddress.equals(addr, ignoreCase = true)),
-                    supportsAnc = ancSupported,
-                    ancMode = currentAnc,
-                    isAncUpdating = ancUpdatingAddresses.contains(key),
-                    ancError = ancErrors[key],
-                    connectionNote = if (isItemFetching) "Syncing..." else "Connected",
-                    updatedAtMs = rfcomm?.updatedAtMs
-                        ?: if (unified != null || left != null || right != null || casePct != null) now else 0L
-                )
             }
-
-            val sortedList = list.sortedWith(
-                compareByDescending<LiveBudsTelemetry> {
-                    !preferredAddress.isNullOrBlank() && it.address.equals(preferredAddress, ignoreCase = true)
-                }.thenByDescending {
-                    it.deviceType == AudioDeviceType.TWS_EARBUDS
-                }.thenByDescending {
-                    (it.leftPercent != null || it.rightPercent != null || it.casePercent != null || it.unifiedPercent != null)
-                }.thenByDescending {
-                    it.isConnected
-                }
-            )
-
-            _connectedDevices.value = sortedList
-            val primary = sortedList.firstOrNull {
-                !preferredAddress.isNullOrBlank() && it.address.equals(preferredAddress, ignoreCase = true)
-            } ?: sortedList.first()
-            _telemetry.value = primary
+            if (retry) return@repeat
         }
     }
 
@@ -1200,7 +1297,6 @@ object EarbudRfcommController {
         key: String,
         sessionId: Long,
         progress: LiveExtSyncProgress,
-        allConnected: List<BluetoothDevice>,
         preferredAddress: String?,
         startupReady: CompletableDeferred<Unit>,
         burstSettled: CompletableDeferred<Unit>,
@@ -1254,7 +1350,7 @@ object EarbudRfcommController {
 
         fetchingAddresses.remove(key)
         if (isSessionCurrent(key, sessionId)) {
-            publishSnapshot(allConnected, preferredAddress)
+            publishSnapshot(preferredAddress)
         }
         startupReady.complete(Unit)
         burstSettled.complete(Unit)
@@ -1289,7 +1385,6 @@ object EarbudRfcommController {
         key: String,
         sessionId: Long,
         cachedDevName: String,
-        allConnected: List<BluetoothDevice>,
         preferredAddress: String?,
         startupReady: CompletableDeferred<Unit>
     ) {
@@ -1303,7 +1398,7 @@ object EarbudRfcommController {
                 activeSessionIds.remove(key, sessionId)
                 fetchingAddresses.remove(key)
                 if (isForegroundActive) {
-                    publishSnapshot(allConnected, preferredAddress)
+                    publishSnapshot(preferredAddress)
                 }
             }
             liveExtSyncProgress.remove(key, progress)
@@ -1417,7 +1512,6 @@ object EarbudRfcommController {
                             key = key,
                             sessionId = sessionId,
                             progress = progress,
-                            allConnected = allConnected,
                             preferredAddress = preferredAddress,
                             startupReady = startupReady,
                             burstSettled = burstSettled,
@@ -1489,7 +1583,7 @@ object EarbudRfcommController {
                 var rxLen = 0
                 while (currentCoroutineContext().isActive && isSessionCurrent(key, sessionId) && socket.isConnected) {
                     val read = input.read(readBuf)
-                    if (read <= 0) break
+                    if (read <= 0 || !isSessionCurrent(key, sessionId)) break
                     Log.d(DEBUG_TAG, "LIVE_RX[$devName] hex=${readBuf.toHex(read)}")
                     if (rxLen + read > rxAcc.size) {
                         rxAcc = rxAcc.copyOf(maxOf(rxAcc.size * 2, rxLen + read))
@@ -1530,7 +1624,6 @@ object EarbudRfcommController {
                                     key = key,
                                     sessionId = sessionId,
                                     progress = progress,
-                                    allConnected = allConnected,
                                     preferredAddress = preferredAddress,
                                     startupReady = startupReady,
                                     burstSettled = burstSettled,
@@ -1538,16 +1631,18 @@ object EarbudRfcommController {
                                 )
                             } else if (!progress.burstPending.get()) {
                                 // Timer flushed concurrently while this chunk was parsing; emit immediately
-                                if (extOutcome.stateChanged) emitExtendedStatesSnapshot()
-                                maybeCompleteLiveExtSync(key, progress)
-                                if (batAncUpdated || extOutcome.ancChanged) {
-                                    publishSnapshot(allConnected, preferredAddress)
+                                if (isSessionCurrent(key, sessionId)) {
+                                    if (extOutcome.stateChanged) emitExtendedStatesSnapshot()
+                                    maybeCompleteLiveExtSync(key, progress)
+                                    if (batAncUpdated || extOutcome.ancChanged) {
+                                        publishSnapshot(preferredAddress)
+                                    }
                                 }
                             }
-                        } else {
+                        } else if (isSessionCurrent(key, sessionId)) {
                             maybeCompleteLiveExtSync(key, progress)
                             if (batAncUpdated || extOutcome.ancChanged) {
-                                publishSnapshot(allConnected, preferredAddress)
+                                publishSnapshot(preferredAddress)
                             }
                         }
 
@@ -1570,7 +1665,6 @@ object EarbudRfcommController {
                         key = key,
                         sessionId = sessionId,
                         progress = progress,
-                        allConnected = allConnected,
                         preferredAddress = preferredAddress,
                         startupReady = startupReady,
                         burstSettled = burstSettled,
@@ -1594,7 +1688,6 @@ object EarbudRfcommController {
     @SuppressLint("MissingPermission")
     private suspend fun queryDeviceOnceForPopup(
         device: BluetoothDevice,
-        allConnected: List<BluetoothDevice>,
         preferredAddress: String?
     ) {
         val key = normAddr(device.address)
@@ -1615,7 +1708,7 @@ object EarbudRfcommController {
                 var rxLen = 0
                 while (currentCoroutineContext().isActive && socket.isConnected && !doneSignal.isCompleted) {
                     val read = input.read(readBuf)
-                    if (read <= 0) break
+                    if (read <= 0 || liveExtSyncProgress[key] !== popupProgress) break
                     if (rxLen + read > rxAcc.size) {
                         rxAcc = rxAcc.copyOf(maxOf(rxAcc.size * 2, rxLen + read))
                     }
@@ -1636,8 +1729,8 @@ object EarbudRfcommController {
                             length = completeEnd,
                             expectedProgress = popupProgress
                         )
-                        if (batAncUpdated || extOutcome.ancChanged) {
-                            publishSnapshot(allConnected, preferredAddress)
+                        if (liveExtSyncProgress[key] === popupProgress && (batAncUpdated || extOutcome.ancChanged)) {
+                            publishSnapshot(preferredAddress)
                         }
                         val needsAnc = !popupProgress.hasHandshakeMask || popupProgress.handshakeReportsAnc
                         if (popupProgress.hasBattery && (!needsAnc || popupProgress.hasAnc)) {
@@ -1690,6 +1783,9 @@ object EarbudRfcommController {
         expectedProgress: LiveExtSyncProgress? = null
     ): Boolean {
         val key = normAddr(address)
+        if (expectedProgress != null && liveExtSyncProgress[key] !== expectedProgress) {
+            return false
+        }
         val progress = expectedProgress ?: liveExtSyncProgress[key]
         val now = System.currentTimeMillis()
         val existing = sessionTelemetry[key]?.takeIf { now - it.updatedAtMs <= CACHE_TTL_MS }
@@ -2151,8 +2247,15 @@ object EarbudRfcommController {
         var changed = false
         synchronized(extStateLock) {
             extendedDeviceStates[key]?.let { prev ->
-                if (prev.isSyncing || prev.isSynced || prev.isDeviceInfoLoading) {
+                if (prev.isSyncing ||
+                    prev.isSynced ||
+                    prev.isDeviceInfoLoading ||
+                    prev.isProtocolSupported ||
+                    prev.connectedHostDevices.isNotEmpty()
+                ) {
                     extendedDeviceStates[key] = prev.copy(
+                        isProtocolSupported = false,
+                        connectedHostDevices = emptyList(),
                         isSyncing = false,
                         isSynced = false,
                         isDeviceInfoLoading = false
@@ -2170,8 +2273,17 @@ object EarbudRfcommController {
         synchronized(extStateLock) {
             extendedDeviceStates.keys.forEach { key ->
                 val prev = extendedDeviceStates[key]
-                if (prev != null && (prev.isSyncing || prev.isSynced || prev.isDeviceInfoLoading)) {
+                if (prev != null && (
+                            prev.isSyncing ||
+                                    prev.isSynced ||
+                                    prev.isDeviceInfoLoading ||
+                                    prev.isProtocolSupported ||
+                                    prev.connectedHostDevices.isNotEmpty()
+                            )
+                ) {
                     extendedDeviceStates[key] = prev.copy(
+                        isProtocolSupported = false,
+                        connectedHostDevices = emptyList(),
                         isSyncing = false,
                         isSynced = false,
                         isDeviceInfoLoading = false
@@ -3049,6 +3161,9 @@ object EarbudRfcommController {
         expectedProgress: LiveExtSyncProgress? = null
     ): ExtParseOutcome {
         val key = normAddr(address)
+        if (expectedProgress != null && liveExtSyncProgress[key] !== expectedProgress) {
+            return ExtParseOutcome()
+        }
         val progress = expectedProgress ?: liveExtSyncProgress[key]
         val ops = ArrayList<(BudsExtendedState) -> BudsExtendedState>(4)
         var shouldPersist = false
@@ -3852,6 +3967,37 @@ object EarbudRfcommController {
             stereoSamples[i * 2 + 1] = sampleValue
         }
         return stereoSamples
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveRemoteDeviceName(address: String): String? {
+        val ctx = appContextRef ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return null
+        val adapter = bm.adapter ?: return null
+        return runCatching { adapter.getRemoteDevice(normAddr(address)).name }.getOrNull()
+            .realDeviceNameOrNull()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun getLiveConnectedDevices(context: Context? = appContextRef): List<BluetoothDevice>? {
+        val ctx = context ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return emptyList()
+        }
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return emptyList()
+        val adapter = bm.adapter ?: return emptyList()
+        if (!adapter.isEnabled) return emptyList()
+        val bonded = runCatching { adapter.bondedDevices }.getOrNull() ?: return null
+        return bonded.filter { isDeviceConnected(it) }
     }
 
     private fun isDeviceConnected(device: BluetoothDevice): Boolean {

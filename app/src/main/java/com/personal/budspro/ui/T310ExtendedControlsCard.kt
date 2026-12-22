@@ -577,7 +577,9 @@ fun T310ExtendedControlsCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
+                                .clip(CircleShape)
+                                .background(tokens.glassRecessedWell)
+                                .border(1.dp, tokens.glassBorderOuter, CircleShape)
                                 .padding(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -881,9 +883,7 @@ private fun ConnectedDevicesModal(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(32.dp)
-                                .clip(CircleShape)
-                                .background(tokens.glassRecessedWell)
-                                .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable(onClick = onDismiss)
                         ) {
                             Icon(
@@ -1430,8 +1430,7 @@ private fun GestureActionPickerModal(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(32.dp)
-                                .clip(CircleShape)
-                                .background(tokens.glassRecessedWell)
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable(onClick = onDismiss)
                         ) {
                             Icon(

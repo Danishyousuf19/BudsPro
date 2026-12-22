@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Stop
@@ -130,19 +131,44 @@ fun FindMyEarbudsModal(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(
-                        text = if (activeDevice != null) {
-                            "Find ${activeDevice.deviceName}"
-                        } else {
-                            "Find my $deviceLabel"
-                        },
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = tokens.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (activeDevice != null) {
+                                "Find ${activeDevice.deviceName}"
+                            } else {
+                                "Find my $deviceLabel"
+                            },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = tokens.textPrimary,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
+                                .spatialGlassClickable {
+                                    if (isRinging) onToggleSound(activeDevice?.address.orEmpty())
+                                    onDismiss()
+                                }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
 
                     if (connectedDevices.size > 1) {
                         Column(
@@ -325,27 +351,7 @@ fun FindMyEarbudsModal(
                     }
 
                     val closeShape = RoundedCornerShape(16.dp)
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .spatialGlassElevatedPill(
-                                tokens = tokens,
-                                shape = closeShape,
-                                cornerRadiusForSpecular = 16.dp
-                            )
-                            .spatialGlassClickable {
-                                if (isRinging) onToggleSound(activeDevice?.address.orEmpty())
-                                onDismiss()
-                            }
-                    ) {
-                        Text(
-                            text = "Close",
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                    }
+
                 }
             }
         }

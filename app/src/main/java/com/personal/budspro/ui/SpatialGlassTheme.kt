@@ -257,33 +257,90 @@ fun Modifier.spatialGlassCard(
         Modifier
     }
 
+    // Diagonal 2-opposite-corner glass border for both dark & light modes (Reference Popup Border)
+    val borderBrush = if (tokens.isDark) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = 0.40f),
+                0.23f to Color.White.copy(alpha = 0.15f),
+                0.37f to Color.White.copy(alpha = 0.06f),
+                0.63f to Color.White.copy(alpha = 0.06f),
+                0.77f to Color.White.copy(alpha = 0.15f),
+                1.00f to Color.White.copy(alpha = 0.40f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFF1E293B).copy(alpha = 0.88f),
+                0.25f to Color(0xFF334155).copy(alpha = 0.60f),
+                0.40f to Color(0xFF64748B).copy(alpha = 0.21f),
+                0.60f to Color(0xFF64748B).copy(alpha = 0.21f),
+                0.75f to Color(0xFF334155).copy(alpha = 0.60f),
+                1.00f to Color(0xFF1E293B).copy(alpha = 0.88f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+
+    // Dark mode uses subtle black edge depth; light mode uses luminous white glass bevel
+    val innerEdgeShadowColor = if (tokens.isDark) {
+        Color.Black.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.45f)
+    }
+    val innerRimHairlineColor = if (tokens.isDark) {
+        Color.Black.copy(alpha = 0.22f)
+    } else {
+        Color.White.copy(alpha = 0.88f)
+    }
+
     return this
         .then(shadowMod)
         .clip(shape)
         .background(baseFill)
         .background(tokens.glassCardGradient)
-        .border(width = 1.dp, color = tokens.glassBorderOuter, shape = shape)
         .drawWithContent {
             drawContent()
-            val strokePx = 1.dp.toPx()
-            val rPx = cornerRadius.toPx()
-            drawRoundRect(
+
+            drawRect(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.00f to tokens.glassBorderSpecularTop,
-                        0.32f to Color.Transparent,
-                        1.00f to Color.Transparent
+                        0.00f to innerEdgeShadowColor,
+                        0.09f to Color.Transparent,
+                        0.91f to Color.Transparent,
+                        1.00f to innerEdgeShadowColor
                     )
-                ),
-                topLeft = Offset(strokePx * 0.5f, strokePx * 0.5f),
+                )
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0.00f to innerEdgeShadowColor,
+                        0.07f to Color.Transparent,
+                        0.93f to Color.Transparent,
+                        1.00f to innerEdgeShadowColor
+                    )
+                )
+            )
+
+            val insetPx = 1.dp.toPx()
+            val rPx = cornerRadius.toPx()
+            drawRoundRect(
+                color = innerRimHairlineColor,
+                topLeft = Offset(insetPx, insetPx),
                 size = Size(
-                    (size.width - strokePx).coerceAtLeast(0f),
-                    (size.height - strokePx).coerceAtLeast(0f)
+                    (size.width - insetPx * 2f).coerceAtLeast(0f),
+                    (size.height - insetPx * 2f).coerceAtLeast(0f)
                 ),
-                cornerRadius = CornerRadius(rPx, rPx),
-                style = Stroke(width = strokePx)
+                cornerRadius = CornerRadius((rPx - insetPx).coerceAtLeast(0f)),
+                style = Stroke(width = 1.dp.toPx())
             )
         }
+        .border(width = 1.2.dp, brush = borderBrush, shape = shape)
 }
 
 fun Modifier.spatialGlassElevatedPill(
