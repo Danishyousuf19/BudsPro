@@ -585,6 +585,18 @@ fun MainScreen() {
                                                 targetOnlyAddress = targetAddr
                                             )
                                         }
+                                    },
+                                    onHardRefreshClick = {
+                                        if (bluetoothGranted && !pageDevice.isFetching) {
+                                            val targetAddr = pageDevice.address.ifBlank {
+                                                config.selectedDeviceAddress
+                                            }
+                                            EarbudRfcommController.hardRefresh(
+                                                context = context,
+                                                preferredAddress = targetAddr,
+                                                targetOnlyAddress = targetAddr
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -1201,49 +1213,100 @@ fun MainScreen() {
 
     // IN-APP FROSTED GLASS DIALOG: RESET POPUP CONFIG CONFIRMATION
     if (showResetConfirmDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showResetConfirmDialog = false },
-            title = {
-                Text(
-                    text = "Reset Popup Settings?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tokens.textPrimary
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .optionalBackdropBlur(16.dp)
+                        .background(tokens.modalScrimColor)
+                        .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
                 )
-            },
-            text = {
-                Text(
-                    text = "Are you sure you want to reset width, height, and corner radius to default values?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        repo.resetDefaults()
-                        config = repo.load()
-                        widthPercent = config.widthPercent
-                        heightDp = config.heightDp
-                        cornerRadiusDp = config.cornerRadiusDp
-                        showResetConfirmDialog = false
-                    }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 24.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp, isModal = true)
+                        .padding(20.dp)
                 ) {
-                    Text(
-                        text = "Reset",
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.accentEmeraldHighlight
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text(
+                            text = "Reset Popup Settings?",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = tokens.textPrimary
+                        )
+
+                        Text(
+                            text = "Are you sure you want to reset width, height, and corner radius to default values?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.glassRecessedWell)
+                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(14.dp))
+                                    .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.accentEmeraldGlassFill)
+                                    .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(14.dp))
+                                    .spatialGlassClickable {
+                                        repo.resetDefaults()
+                                        config = repo.load()
+                                        widthPercent = config.widthPercent
+                                        heightDp = config.heightDp
+                                        cornerRadiusDp = config.cornerRadiusDp
+                                        showResetConfirmDialog = false
+                                    }
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Reset",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                                )
+                            }
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirmDialog = false }) {
-                    Text(text = "Cancel", color = tokens.textSecondary)
-                }
-            },
-            containerColor = tokens.glassModalBase,
-            shape = RoundedCornerShape(24.dp)
-        )
+            }
+        }
     }
 }
 

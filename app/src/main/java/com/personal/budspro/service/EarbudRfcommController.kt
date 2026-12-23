@@ -725,6 +725,86 @@ object EarbudRfcommController {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    fun hardRefresh(
+        context: Context,
+        preferredAddress: String? = null,
+        targetOnlyAddress: String? = null
+    ) {
+        val appContext = context.applicationContext
+        appContextRef = appContext
+
+        val targetKey = targetOnlyAddress?.takeIf { it.isNotBlank() }?.let(::normAddr)
+
+        monitorJob?.cancel()
+        monitorJob = scope.launch {
+            fetchMutex.withLock {
+                if (targetKey != null) {
+                    val devName = sessionTelemetry[targetKey]?.deviceName.realDeviceNameOrNull()
+                        ?: _connectedDevices.value.firstOrNull { normAddr(it.address) == targetKey }
+                            ?.deviceName.realDeviceNameOrNull()
+                        ?: resolveRemoteDeviceName(targetKey)
+
+                    activeSessionIds.remove(targetKey)
+                    streamJobs.remove(targetKey)?.cancel()
+                    closeSocketFor(targetKey)
+                    sessionTelemetry.remove(targetKey)
+                    deviceAncModes.remove(targetKey)
+                    deviceAncSupported.remove(targetKey)
+                    fetchingAddresses.remove(targetKey)
+                    ancUpdatingAddresses.remove(targetKey)
+                    ancErrors.remove(targetKey)
+                    persistJobs.remove(targetKey)?.cancel()
+                    failAllPendingAcks(targetKey)
+                    resetLiveExtSync(targetKey)
+
+                    val nameKey = normNameKey(devName)
+                    if (nameKey.isNotEmpty()) {
+                        FastPairBatteryRepository.clear(devName)
+                    }
+                } else {
+                    activeSessionIds.clear()
+                    streamJobs.values.forEach { it.cancel() }
+                    streamJobs.clear()
+                    closeAllSockets()
+                    sessionTelemetry.clear()
+                    deviceAncModes.clear()
+                    deviceAncSupported.clear()
+                    fetchingAddresses.clear()
+                    ancUpdatingAddresses.clear()
+                    ancErrors.clear()
+                    persistJobs.values.forEach { it.cancel() }
+                    persistJobs.clear()
+                    failAllPendingAcks()
+                    resetAllLiveExtSync()
+                    FastPairBatteryRepository.clear()
+                }
+
+                _isFetching.value = true
+                try {
+                    performBatteryFetch(
+                        context = appContext,
+                        preferredAddress = preferredAddress,
+                        targetOnlyAddress = targetOnlyAddress,
+                        keepAliveInForeground = isForegroundActive
+                    )
+                } finally {
+                    fetchingAddresses.clear()
+                    _isFetching.value = false
+                    synchronized(snapshotLock) {
+                        _telemetry.value = _telemetry.value.copy(isFetching = false)
+                        _connectedDevices.value = _connectedDevices.value.map { it.copy(isFetching = false) }
+                    }
+                }
+            }
+
+            val syncAddr = targetOnlyAddress ?: preferredAddress
+            if (!syncAddr.isNullOrBlank()) {
+                syncExtendedFeatures(appContext, syncAddr)
+            }
+        }
+    }
+
     fun clearAncError(address: String) {
         val key = normAddr(address)
         if (key.isBlank()) return

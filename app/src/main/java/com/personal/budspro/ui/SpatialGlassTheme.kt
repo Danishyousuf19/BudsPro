@@ -16,7 +16,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,6 +38,11 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -419,6 +429,68 @@ fun Modifier.spatialGlassClickable(
             enabled = enabled,
             onClick = onClick
         )
+}
+
+fun Modifier.spatialGlassCombinedClickable(
+    enabled: Boolean = true,
+    rippleColor: Color = Color.White.copy(alpha = 0.28f),
+    longPressTimeoutMs: Long = 3000L,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+): Modifier = composed {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.96f else 1f,
+        animationSpec = if (isPressed) snap() else spring(
+            dampingRatio = 0.85f,
+            stiffness = 700f
+        ),
+        label = "glass_tactile_scale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .indication(interactionSource, ripple(bounded = true, color = rippleColor))
+        .pointerInput(enabled, onLongClick, onClick) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val press = PressInteraction.Press(down.position)
+                scope.launch {
+                    interactionSource.emit(press)
+                }
+
+                var longPressTriggered = false
+                val longPressJob = if (onLongClick != null) {
+                    scope.launch {
+                        delay(longPressTimeoutMs)
+                        longPressTriggered = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+
+                val up = waitForUpOrCancellation()
+                longPressJob?.cancel()
+
+                scope.launch {
+                    if (up != null) {
+                        interactionSource.emit(PressInteraction.Release(press))
+                    } else {
+                        interactionSource.emit(PressInteraction.Cancel(press))
+                    }
+                }
+
+                if (up != null && !longPressTriggered) {
+                    onClick()
+                }
+            }
+        }
 }
 
 fun Modifier.optionalBackdropBlur(radiusDp: Dp): Modifier = composed {

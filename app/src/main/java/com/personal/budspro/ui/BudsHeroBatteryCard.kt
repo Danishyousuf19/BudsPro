@@ -71,10 +71,10 @@ fun BudsHeroBatteryCard(
     pageCount: Int = 1,
     currentPage: Int = 0,
     onSelectPage: (Int) -> Unit = {},
-    onRefreshClick: () -> Unit
+    onRefreshClick: () -> Unit,
+    onHardRefreshClick: () -> Unit = {}
 ) {
     val tokens = rememberSpatialGlassTokens(isDark)
-    val scope = rememberCoroutineScope()
 
     val glowTransition = rememberInfiniteTransition(label = "connected_dot_glow")
     val glowAlpha by glowTransition.animateFloat(
@@ -101,9 +101,14 @@ fun BudsHeroBatteryCard(
             .fillMaxWidth()
             .height(276.dp)
             .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp)
-            .spatialGlassClickable {
-                onRefreshClick()
-            }
+            .spatialGlassCombinedClickable(
+                onLongClick = {
+                    onHardRefreshClick()
+                },
+                onClick = {
+                    onRefreshClick()
+                }
+            )
             .padding(20.dp)
     ) {
         Column(
@@ -288,8 +293,8 @@ fun BudsHeroBatteryCard(
 
                 val subtitleText = when {
                     !telemetry.isConnected -> "Connect Bluetooth earbuds or headphones"
-                    pageCount > 1 -> "Tap card to sync • Swipe to switch device"
-                    else -> "Tap card to sync battery"
+                    pageCount > 1 -> "Tap to sync • Hold to reset • Swipe to switch"
+                    else -> "Tap to sync • Hold for hard refresh"
                 }
 
                 Text(

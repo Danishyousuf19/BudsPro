@@ -350,7 +350,7 @@ fun FindMyEarbudsModal(
                         }
                     }
 
-                    val closeShape = RoundedCornerShape(16.dp)
+
 
                 }
             }

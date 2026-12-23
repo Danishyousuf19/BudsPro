@@ -52,6 +52,7 @@ fun BudsHeroBatteryCard(
     telemetry: LiveBudsTelemetry,
     isDark: Boolean,
     onRefreshClick: () -> Unit,
+    onHardRefreshClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = rememberSpatialGlassTokens(isDark)
@@ -77,7 +78,10 @@ fun BudsHeroBatteryCard(
         modifier = modifier
             .fillMaxWidth()
             .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-            .clickable { onRefreshClick() }
+            .spatialGlassCombinedClickable(
+                onLongClick = { onHardRefreshClick() },
+                onClick = { onRefreshClick() }
+            )
             .padding(vertical = 20.dp, horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
