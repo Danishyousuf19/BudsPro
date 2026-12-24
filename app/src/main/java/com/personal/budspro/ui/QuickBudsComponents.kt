@@ -77,11 +77,12 @@ fun BudsHeroBatteryCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
             .spatialGlassCombinedClickable(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                 onLongClick = { onHardRefreshClick() },
                 onClick = { onRefreshClick() }
             )
+            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
             .padding(vertical = 20.dp, horizontal = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)

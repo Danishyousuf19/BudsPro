@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Headphones
@@ -100,8 +101,8 @@ fun BudsHeroBatteryCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(276.dp)
-            .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp)
             .spatialGlassCombinedClickable(
+                shape = RoundedCornerShape(28.dp),
                 onLongClick = {
                     onHardRefreshClick()
                 },
@@ -109,6 +110,7 @@ fun BudsHeroBatteryCard(
                     onRefreshClick()
                 }
             )
+            .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp)
             .padding(20.dp)
     ) {
         Column(
@@ -293,8 +295,8 @@ fun BudsHeroBatteryCard(
 
                 val subtitleText = when {
                     !telemetry.isConnected -> "Connect Bluetooth earbuds or headphones"
-                    pageCount > 1 -> "Tap to sync • Hold to reset • Swipe to switch"
-                    else -> "Tap to sync • Hold for hard refresh"
+                    pageCount > 1 -> "Hold 1s to sync • Hold 3s to reset • Swipe to switch"
+                    else -> "Hold 1s to sync • Hold 3s for hard refresh"
                 }
 
                 Text(
