@@ -34,11 +34,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -323,8 +323,8 @@ private fun BatteryRingSlot(
     val animatedProgress by animateFloatAsState(
         targetValue = targetProgress,
         animationSpec = spring(
-            dampingRatio = 1.0f,
-            stiffness = 300f
+            dampingRatio = 0.95f,
+            stiffness = 450f
         ),
         label = "ring_progress_$label"
     )
@@ -348,43 +348,42 @@ private fun BatteryRingSlot(
                 .size(ringSizeDp.dp)
                 .clip(CircleShape)
                 .background(tokens.glassRecessedWell)
-                .border(1.dp, tokens.glassBorderOuter, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeWidth = 5.dp.toPx()
-                val inset = strokeWidth / 2f + 1.dp.toPx()
-                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-
-                drawArc(
-                    color = tokens.glassBorderOuter,
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-
-                if (percent != null && animatedProgress > 0f) {
-                    // Seamless diagonal gradient with zero 0°/90° sweep seam
+                .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                .drawWithCache {
+                    val strokeWidth = 5.dp.toPx()
+                    val inset = strokeWidth / 2f + 1.dp.toPx()
+                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                     val smoothArcBrush = Brush.linearGradient(
                         colors = ringColors,
                         start = Offset(0f, 0f),
                         end = Offset(size.width, size.height)
                     )
-                    drawArc(
-                        brush = smoothArcBrush,
-                        startAngle = -90f,
-                        sweepAngle = 360f * animatedProgress,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-            }
-
+                    onDrawWithContent {
+                        drawContent()
+                        drawArc(
+                            color = tokens.glassBorderOuter,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        )
+                        if (percent != null && animatedProgress > 0f) {
+                            drawArc(
+                                brush = smoothArcBrush,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animatedProgress,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(innerSizeDp.dp)

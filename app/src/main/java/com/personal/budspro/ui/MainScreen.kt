@@ -88,8 +88,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -493,8 +495,8 @@ fun MainScreen() {
                                                 pagerState.animateScrollToPage(
                                                     page = index,
                                                     animationSpec = spring(
-                                                        dampingRatio = 0.8f,
-                                                        stiffness = 400f
+                                                        dampingRatio = 0.95f,
+                                                        stiffness = 450f
                                                     )
                                                 )
                                             }
@@ -568,8 +570,8 @@ fun MainScreen() {
                                             pagerState.animateScrollToPage(
                                                 page = targetPage,
                                                 animationSpec = spring(
-                                                    dampingRatio = 0.8f,
-                                                    stiffness = 400f
+                                                    dampingRatio = 0.95f,
+                                                    stiffness = 450f
                                                 )
                                             )
                                         }
@@ -607,12 +609,12 @@ fun MainScreen() {
                         visible = activeDeviceTelemetry.isConnected && activeDeviceTelemetry.supportsAnc,
                         enter = expandVertically(
                             expandFrom = Alignment.Top,
-                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 450f)
+                        ) + fadeIn(animationSpec = spring(stiffness = 500f)),
                         exit = shrinkVertically(
                             shrinkTowards = Alignment.Top,
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 500f)
+                        ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Spacer(modifier = Modifier.height(14.dp))
@@ -1459,6 +1461,7 @@ private fun NoiseControlStudioCard(
                                 val levelAccent = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
                                 val levelTextColor by animateColorAsState(
                                     targetValue = if (isLevelSelected) levelAccent else tokens.textSecondary,
+                                    animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
                                     label = "anc_depth_text"
                                 )
                                 Box(
@@ -1506,16 +1509,19 @@ private fun AncPrimaryPill(
     val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
     val contentColor by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
+        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
         label = "anc_pill_tint"
     )
     val pillShape = RoundedCornerShape(13.dp)
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassFill else Color.Transparent,
+        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
         label = "anc_pill_bg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassBorder else Color.Transparent,
+        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
         label = "anc_pill_border"
     )
 
@@ -1671,15 +1677,18 @@ private fun MaterialStudioSlider(
                         .clip(CircleShape)
                         .background(tokens.glassRecessedWell)
                         .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(activeBrush)
-                    )
-                }
+                        .drawWithContent {
+                            drawContent()
+                            clipRect(
+                                left = 0f,
+                                top = 0f,
+                                right = size.width * fraction,
+                                bottom = size.height
+                            ) {
+                                drawRect(brush = activeBrush)
+                            }
+                        }
+                )
             }
         )
     }

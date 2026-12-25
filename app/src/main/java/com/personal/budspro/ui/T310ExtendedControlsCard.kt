@@ -161,12 +161,12 @@ fun T310ExtendedControlsCard(
         visible = shouldShowCard,
         enter = expandVertically(
             expandFrom = Alignment.Top,
-            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f)
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 500f)
         ) + fadeIn(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
         ) + scaleIn(
             initialScale = 0.96f,
-            animationSpec = spring(dampingRatio = 0.90f, stiffness = 400f)
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 500f)
         ),
         exit = shrinkVertically(
             shrinkTowards = Alignment.Top,
@@ -1119,17 +1119,17 @@ private fun EqualizerModeTile(
 
     val containerColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassFill else tokens.glassRecessedWell,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "eq_tile_bg"
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "eq_tile_border"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) accentColor else tokens.textSecondary,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "eq_tile_content"
     )
 
@@ -1541,8 +1541,8 @@ private fun GestureActionPickerModal(
                                         visible = showHoldCycleSubList,
                                         enter = expandVertically(
                                             expandFrom = Alignment.Top,
-                                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                                        ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 500f)
+                                        ) + fadeIn(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)),
                                         exit = shrinkVertically(
                                             shrinkTowards = Alignment.Top,
                                             animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)

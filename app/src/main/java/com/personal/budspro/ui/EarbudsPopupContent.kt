@@ -146,7 +146,7 @@ private object EarbudsArtworkMetrics {
     const val MIN_MANUAL_PUSH_IN = -0.22f         // Slight tactile downward press into socket
 
     // Smooth critically damped return spring (zero bounce, gentle magnetic settle)
-    const val RELEASE_RETURN_STIFFNESS = 85f
+    const val RELEASE_RETURN_STIFFNESS = 120f
     const val RELEASE_VISIBILITY_THRESHOLD = 0.001f
     const val AUTO_RESUME_DELAY_MS = 700L
 
@@ -193,8 +193,8 @@ fun EarbudsPopupContent(
         targetValue = if (targetVisible) 1f else 0f,
         animationSpec = if (targetVisible) {
             spring(
-                dampingRatio = 0.82f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = 0.84f,
+                stiffness = 550f
             )
         } else {
             tween(
@@ -1435,7 +1435,10 @@ private fun VerticalBatteryRingTile(
 
     val sweepProgress by animateFloatAsState(
         targetValue = if (animated) (item.percent.coerceIn(0, 100) / 100f) else 0f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = 1.0f,
+            stiffness = 350f
+        ),
         label = "tile_ring_${item.label}"
     )
 
@@ -1504,7 +1507,10 @@ private fun BatteryRingRow(
 
     val sweepProgress by animateFloatAsState(
         targetValue = if (animated) (item.percent.coerceIn(0, 100) / 100f) else 0f,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = 1.0f,
+            stiffness = 350f
+        ),
         label = "ring_${item.label}"
     )
 
