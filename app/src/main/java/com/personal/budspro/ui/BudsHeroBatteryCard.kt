@@ -76,42 +76,91 @@ fun BudsHeroBatteryCard(
     onHardRefreshClick: () -> Unit = {}
 ) {
     val tokens = rememberSpatialGlassTokens(isDark)
+    val scope = rememberCoroutineScope()
+    val syncRipple = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
 
     val glowTransition = rememberInfiniteTransition(label = "connected_dot_glow")
     val glowAlpha by glowTransition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.5f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = MotionSpecs.DOT_PULSE_MS, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow_alpha"
     )
     val glowScale by glowTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.08f,
+        initialValue = 1.0f,
+        targetValue = 1.5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = MotionSpecs.DOT_PULSE_MS, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow_scale"
     )
 
+    val heroCorner = (tokens.cardCornerRadius + 2.dp).coerceIn(14.dp, 36.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(276.dp)
             .spatialGlassCombinedClickable(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(heroCorner),
                 onLongClick = {
+                    scope.launch {
+                        if (!tokens.reducedMotion) {
+                            syncRipple.snapTo(0f)
+                            syncRipple.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = MotionSpecs.SYNC_RIPPLE_MS,
+                                    easing = MotionSpecs.EaseSmooth
+                                )
+                            )
+                        }
+                    }
                     onHardRefreshClick()
                 },
                 onClick = {
+                    scope.launch {
+                        if (!tokens.reducedMotion) {
+                            syncRipple.snapTo(0f)
+                            syncRipple.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = MotionSpecs.SYNC_RIPPLE_MS,
+                                    easing = MotionSpecs.EaseSmooth
+                                )
+                            )
+                        }
+                    }
                     onRefreshClick()
                 }
             )
-            .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp)
-            .padding(20.dp)
+            .spatialGlassCard(tokens = tokens, cornerRadius = heroCorner)
+            .drawWithContent {
+                drawContent()
+                val rp = syncRipple.value
+                if (rp < 0.99f) {
+                    val maxRadius = size.maxDimension * 0.72f
+                    val radius = 14.dp.toPx() + maxRadius * rp
+                    val alpha = (1f - rp) * 0.55f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to tokens.accent2.copy(alpha = alpha),
+                                0.7f to tokens.accentGradStart.copy(alpha = 0f),
+                                1.0f to Color.Transparent
+                            ),
+                            center = center,
+                            radius = radius
+                        ),
+                        radius = radius,
+                        center = center
+                    )
+                }
+            }
+            .padding(tokens.cardPadding + 2.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -125,17 +174,17 @@ fun BudsHeroBatteryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val pillFill = if (telemetry.isConnected) {
-                    tokens.accentEmeraldGlassFill
+                    tokens.mintFill
                 } else {
-                    tokens.glassRecessedWell
+                    tokens.trackBg
                 }
                 val pillBorder = if (telemetry.isConnected) {
-                    tokens.accentEmeraldGlassBorder
+                    tokens.mintBorder
                 } else {
-                    tokens.glassBorderOuter
+                    tokens.trackBorder
                 }
                 val statusTextColor = if (telemetry.isConnected) {
-                    if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
+                    tokens.mintText
                 } else {
                     tokens.textSecondary
                 }
@@ -166,7 +215,7 @@ fun BudsHeroBatteryCard(
                                 drawCircle(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
-                                            tokens.accentEmeraldHighlight.copy(alpha = 0.65f),
+                                            tokens.mint.copy(alpha = 0.65f),
                                             Color.Transparent
                                         ),
                                         center = center,
@@ -178,7 +227,7 @@ fun BudsHeroBatteryCard(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(tokens.accentEmeraldHighlight)
+                                    .background(tokens.mint)
                             )
                         }
                     } else {
@@ -322,9 +371,9 @@ private fun BatteryRingSlot(
     val targetProgress = if (percent != null) (percent.coerceIn(0, 100) / 100f) else 0f
     val animatedProgress by animateFloatAsState(
         targetValue = targetProgress,
-        animationSpec = spring(
-            dampingRatio = 0.95f,
-            stiffness = 450f
+        animationSpec = tween(
+            durationMillis = if (tokens.reducedMotion) 1 else MotionSpecs.GAUGE_SWEEP_MS,
+            easing = MotionSpecs.SpringFluid
         ),
         label = "ring_progress_$label"
     )
@@ -336,8 +385,8 @@ private fun BatteryRingSlot(
     } else {
         tokens.textPrimary.copy(alpha = 0.45f)
     }
-    val innerCutoutColor = if (tokens.isDark) Color(0xFF0A0F0D) else Color(0xFFDCE6E2)
-    val innerSizeDp = (ringSizeDp * 0.74f).toInt()
+    val innerCutoutColor = tokens.ringInner
+    val innerSizeDp = (ringSizeDp * 0.68f).toInt()
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -347,10 +396,10 @@ private fun BatteryRingSlot(
             modifier = Modifier
                 .size(ringSizeDp.dp)
                 .clip(CircleShape)
-                .background(tokens.glassRecessedWell)
-                .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                .background(tokens.ringInner)
+                .border(1.dp, tokens.nestedBorder, CircleShape)
                 .drawWithCache {
-                    val strokeWidth = 5.dp.toPx()
+                    val strokeWidth = 6.dp.toPx()
                     val inset = strokeWidth / 2f + 1.dp.toPx()
                     val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                     val smoothArcBrush = Brush.linearGradient(
@@ -361,7 +410,7 @@ private fun BatteryRingSlot(
                     onDrawWithContent {
                         drawContent()
                         drawArc(
-                            color = tokens.glassBorderOuter,
+                            color = tokens.ringTrack,
                             startAngle = -90f,
                             sweepAngle = 360f,
                             useCenter = false,
@@ -422,7 +471,7 @@ private fun BatteryRingSlot(
                 if (isCharging) {
                     Surface(
                         shape = CircleShape,
-                        color = if (tokens.isDark) Color(0xFF0E1512) else Color.White,
+                        color = if (tokens.isDark) Color(0xFF0A0E16) else Color.White,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(2.dp)
@@ -441,8 +490,11 @@ private fun BatteryRingSlot(
 
         Text(
             text = if (percent != null) "$percent%" else "--%",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFeatureSettings = "tnum",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold
+            ),
             color = if (percent != null) tokens.textPrimary else tokens.textSecondary
         )
 
@@ -597,8 +649,8 @@ private fun dynamicBatteryGradient(percent: Int?, tokens: SpatialGlassTokens): L
         return listOf(tokens.textMuted.copy(alpha = 0.35f), tokens.textMuted.copy(alpha = 0.35f))
     }
     return when {
-        percent > 50 -> listOf(Color(0xFF10B981), Color(0xFF34D399))
+        percent > 50 -> listOf(tokens.batteryGradStart, tokens.batteryGradEnd)
         percent > 20 -> listOf(Color(0xFFF59E0B), Color(0xFFFACC15))
-        else -> listOf(Color(0xFFDC2626), Color(0xFFF87171))
+        else -> listOf(tokens.coral, Color(0xFFFF7A88))
     }
 }

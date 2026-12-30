@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -16,6 +17,9 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,9 +41,11 @@ import com.personal.budspro.data.EarbudStatus
 import com.personal.budspro.data.PopupConfig
 import com.personal.budspro.data.PopupSettingsRepository
 import com.personal.budspro.ui.EarbudsPopupContent
+import com.personal.budspro.ui.LocalGlassTuning
 import com.personal.budspro.ui.theme.EarbudsPopupTheme
 import java.lang.ref.WeakReference
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object PopupOverlayManager {
 
@@ -87,7 +93,9 @@ object PopupOverlayManager {
             mainHandler.removeCallbacks(finalRemoveRunnable)
             isDismissing = false
 
-            val config = overrideConfig ?: PopupSettingsRepository(appContext).load()
+            val repo = PopupSettingsRepository(appContext)
+            PopupSettingsRepository.ensureInitialized(appContext)
+            val config = overrideConfig ?: repo.load()
             val rotation = getDisplayRotation(appContext)
 
             currentStatusState = status
@@ -138,15 +146,20 @@ object PopupOverlayManager {
                     val liveConfig = currentConfigState
                     val liveRotation = currentRotationState
                     val liveVisible = isPopupVisibleState
+                    val liveGlassTuning by PopupSettingsRepository.glassConfigFlow.collectAsState()
+                    val systemDark = isSystemInDarkTheme()
+                    val resolvedDark = liveGlassTuning.themeMode.resolveDark(systemDark)
                     if (liveStatus != null) {
-                        EarbudsPopupTheme {
-                            EarbudsPopupContent(
-                                status = liveStatus,
-                                config = liveConfig,
-                                displayRotation = liveRotation,
-                                isVisible = liveVisible,
-                                onDismiss = { dismiss() }
-                            )
+                        CompositionLocalProvider(LocalGlassTuning provides liveGlassTuning) {
+                            EarbudsPopupTheme(darkTheme = resolvedDark) {
+                                EarbudsPopupContent(
+                                    status = liveStatus,
+                                    config = liveConfig,
+                                    displayRotation = liveRotation,
+                                    isVisible = liveVisible,
+                                    onDismiss = { dismiss() }
+                                )
+                            }
                         }
                     }
                 }
@@ -262,15 +275,21 @@ object PopupOverlayManager {
             userHeightPx
         }
 
+        // NOTE: Do NOT set FLAG_BLUR_BEHIND on TYPE_APPLICATION_OVERLAY windows because Android's
+        // WindowManager.LayoutParams only supports full-screen blur-behind (Window.setBackgroundBlurRadius
+        // is not exposed on raw overlay views). Removing it prevents blurring the entire screen behind
+        // the popup while keeping the popup's own crisp Realistic translucent glass surface.
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+
         return WindowManager.LayoutParams(
             windowWidthPx,
             windowHeightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             when (rotation) {

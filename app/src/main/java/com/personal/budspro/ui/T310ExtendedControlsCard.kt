@@ -116,6 +116,7 @@ fun T310ExtendedControlsCard(
 ) {
     val context = LocalContext.current
     val tokens = rememberSpatialGlassTokens(isDark)
+    val modalHost = LocalInAppModalHost.current
     val allStatesMap by EarbudRfcommController.extendedStates.collectAsState()
 
     val normalizedAddr = deviceAddress.trim().uppercase()
@@ -192,8 +193,8 @@ fun T310ExtendedControlsCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+                        .padding(tokens.cardPadding)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
@@ -284,7 +285,7 @@ fun T310ExtendedControlsCard(
                         if (extState.supportsVocalEnhancement) {
                             StudioFeatureTile(
                                 title = "Vocal Enhancement",
-                                subtitle = "Boosts vocal clarity in calls and audio",
+                                subtitle = "Diminish ambient sounds and enhance voices",
                                 icon = Icons.Rounded.RecordVoiceOver,
                                 checked = extState.vocalEnhancementEnabled,
                                 enabled = canModify,
@@ -322,8 +323,8 @@ fun T310ExtendedControlsCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+                        .padding(tokens.cardPadding)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
@@ -411,8 +412,8 @@ fun T310ExtendedControlsCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+                        .padding(tokens.cardPadding)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
@@ -529,8 +530,8 @@ fun T310ExtendedControlsCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                        .padding(18.dp)
+                        .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+                        .padding(tokens.cardPadding)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
@@ -611,11 +612,7 @@ fun T310ExtendedControlsCard(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_earbud_left),
                                     contentDescription = "Left Earbud",
-                                    tint = if (leftSelected) {
-                                        if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                    } else {
-                                        tokens.textSecondary
-                                    },
+                                    tint = if (leftSelected) tokens.accentText else tokens.textSecondary,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .graphicsLayer {
@@ -627,7 +624,7 @@ fun T310ExtendedControlsCard(
                                     text = "Left Earbud",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (leftSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (leftSelected) tokens.textPrimary else tokens.textSecondary
+                                    color = if (leftSelected) tokens.accentText else tokens.textSecondary
                                 )
                             }
 
@@ -655,11 +652,7 @@ fun T310ExtendedControlsCard(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_earbud_left),
                                     contentDescription = "Right Earbud",
-                                    tint = if (rightSelected) {
-                                        if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                    } else {
-                                        tokens.textSecondary
-                                    },
+                                    tint = if (rightSelected) tokens.accentText else tokens.textSecondary,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .graphicsLayer {
@@ -672,7 +665,7 @@ fun T310ExtendedControlsCard(
                                     text = "Right Earbud",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (rightSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (rightSelected) tokens.textPrimary else tokens.textSecondary
+                                    color = if (rightSelected) tokens.accentText else tokens.textSecondary
                                 )
                             }
                         }
@@ -717,84 +710,131 @@ fun T310ExtendedControlsCard(
         }
     }
 
-    // Connected Devices Modal (supports removing non-current paired host device with confirmation)
-    if (showConnectedDevicesModal) {
-        ConnectedDevicesModal(
-            devices = extState.connectedHostDevices,
-            isLoading = extState.isDeviceInfoLoading,
-            isUpdating = extState.isUpdating,
-            pendingActionLabel = extState.pendingActionLabel,
-            lastError = extState.lastError,
-            canModify = canModify,
-            interactive = controlsInteractive,
-            tokens = tokens,
-            onDeleteDevice = { target ->
-                if (controlsInteractive) {
-                    EarbudRfcommController.deleteConnectedHostDevice(context, normalizedAddr, target)
+    // Connected Devices Modal (hosted in root full-screen layer for genuine GPU blur on iQOO Z10x)
+    androidx.compose.runtime.DisposableEffect(
+        modalHost,
+        showConnectedDevicesModal,
+        extState.connectedHostDevices,
+        extState.isDeviceInfoLoading,
+        extState.isUpdating,
+        extState.pendingActionLabel,
+        extState.lastError,
+        canModify,
+        controlsInteractive,
+        tokens
+    ) {
+        val key = "t310_connected_devices"
+        if (modalHost != null) {
+            if (showConnectedDevicesModal || key in modalHost.slots) {
+                modalHost.set(key = key, visible = showConnectedDevicesModal) {
+                    ConnectedDevicesModal(
+                        visible = showConnectedDevicesModal,
+                        devices = extState.connectedHostDevices,
+                        isLoading = extState.isDeviceInfoLoading,
+                        isUpdating = extState.isUpdating,
+                        pendingActionLabel = extState.pendingActionLabel,
+                        lastError = extState.lastError,
+                        canModify = canModify,
+                        interactive = controlsInteractive,
+                        tokens = tokens,
+                        onDeleteDevice = { target ->
+                            if (controlsInteractive) {
+                                EarbudRfcommController.deleteConnectedHostDevice(context, normalizedAddr, target)
+                            }
+                        },
+                        onDismiss = { showConnectedDevicesModal = false },
+                        onExitFinished = { modalHost.remove(key) }
+                    )
                 }
-            },
-            onDismiss = { showConnectedDevicesModal = false }
-        )
+            }
+        }
+        onDispose { }
     }
 
-    // Modal Sheet Picker for Gesture Actions (with inline Hold Cycle sub-list under Switch Noise Control)
+    // Gesture Action Picker Modal (hosted in root full-screen layer for genuine GPU blur on iQOO Z10x)
     val activeTarget = activePickerTarget
+    var lastPickerTarget by remember { mutableStateOf<ActiveGesturePickerTarget?>(null) }
     if (activeTarget != null) {
-        val currentAction = extState.gestures.actionFor(activeTarget.isLeft, activeTarget.slot)
-        val currentRawCode = extState.gestures.rawCodeFor(activeTarget.isLeft, activeTarget.slot)
+        lastPickerTarget = activeTarget
+    }
+    androidx.compose.runtime.DisposableEffect(
+        modalHost,
+        activeTarget,
+        lastPickerTarget,
+        extState.gestures,
+        extState.supportsHoldCycle,
+        extState.holdCycleMask,
+        extState.isUpdating,
+        extState.pendingActionLabel,
+        extState.lastError,
+        canModify,
+        controlsInteractive,
+        tokens
+    ) {
+        val key = "t310_gesture_picker"
+        val targetToRender = activeTarget ?: lastPickerTarget
+        if (modalHost != null && targetToRender != null && (activeTarget != null || key in modalHost.slots)) {
+            val currentAction = extState.gestures.actionFor(targetToRender.isLeft, targetToRender.slot)
+            val currentRawCode = extState.gestures.rawCodeFor(targetToRender.isLeft, targetToRender.slot)
+            modalHost.set(key = key, visible = activeTarget != null) {
+                GestureActionPickerModal(
+                    visible = activeTarget != null,
+                    target = targetToRender,
+                    currentAction = currentAction,
+                    currentRawCode = currentRawCode,
+                    supportsHoldCycle = extState.supportsHoldCycle,
+                    holdCycleMask = extState.holdCycleMask,
+                    canModify = canModify,
+                    interactive = controlsInteractive,
+                    isUpdating = extState.isUpdating,
+                    pendingActionLabel = extState.pendingActionLabel,
+                    lastError = extState.lastError,
+                    tokens = tokens,
+                    onSelectAction = { chosenAction ->
+                        val isAlreadySelected = currentRawCode == null && chosenAction == currentAction
+                        val keepOpenForSubList = targetToRender.slot == TouchGestureSlot.LONG_PRESS &&
+                            chosenAction == TouchGestureAction.ANC_CYCLE &&
+                            extState.supportsHoldCycle
 
-        GestureActionPickerModal(
-            target = activeTarget,
-            currentAction = currentAction,
-            currentRawCode = currentRawCode,
-            supportsHoldCycle = extState.supportsHoldCycle,
-            holdCycleMask = extState.holdCycleMask,
-            canModify = canModify,
-            interactive = controlsInteractive,
-            isUpdating = extState.isUpdating,
-            pendingActionLabel = extState.pendingActionLabel,
-            lastError = extState.lastError,
-            tokens = tokens,
-            onSelectAction = { chosenAction ->
-                val isAlreadySelected = currentRawCode == null && chosenAction == currentAction
-                val keepOpenForSubList = activeTarget.slot == TouchGestureSlot.LONG_PRESS &&
-                        chosenAction == TouchGestureAction.ANC_CYCLE &&
-                        extState.supportsHoldCycle
+                        if (!isAlreadySelected) {
+                            val nextConfig = extState.gestures.withBinding(
+                                isLeft = targetToRender.isLeft,
+                                slot = targetToRender.slot,
+                                action = chosenAction
+                            )
+                            EarbudRfcommController.setGestures(context, normalizedAddr, nextConfig)
+                        }
 
-                if (!isAlreadySelected) {
-                    val nextConfig = extState.gestures.withBinding(
-                        isLeft = activeTarget.isLeft,
-                        slot = activeTarget.slot,
-                        action = chosenAction
-                    )
-                    EarbudRfcommController.setGestures(context, normalizedAddr, nextConfig)
-                }
-
-                if (!keepOpenForSubList) {
-                    activePickerTarget = null
-                }
-            },
-            onToggleHoldCycleMode = { mode ->
-                val selected = HoldCycleMode.fromMask(extState.holdCycleMask).toMutableSet()
-                if (mode in selected) {
-                    if (selected.size <= 2) return@GestureActionPickerModal
-                    selected.remove(mode)
-                } else {
-                    selected.add(mode)
-                }
-                val nextMask = HoldCycleMode.toMask(
-                    modes = selected,
-                    preserveExtraBitsFrom = extState.holdCycleMask
+                        if (!keepOpenForSubList) {
+                            activePickerTarget = null
+                        }
+                    },
+                    onToggleHoldCycleMode = { mode ->
+                        val selected = HoldCycleMode.fromMask(extState.holdCycleMask).toMutableSet()
+                        if (mode in selected) {
+                            if (selected.size <= 2) return@GestureActionPickerModal
+                            selected.remove(mode)
+                        } else {
+                            selected.add(mode)
+                        }
+                        val nextMask = HoldCycleMode.toMask(
+                            modes = selected,
+                            preserveExtraBitsFrom = extState.holdCycleMask
+                        )
+                        EarbudRfcommController.setHoldCycleMask(context, normalizedAddr, nextMask)
+                    },
+                    onDismiss = { activePickerTarget = null },
+                    onExitFinished = { modalHost.remove(key) }
                 )
-                EarbudRfcommController.setHoldCycleMask(context, normalizedAddr, nextMask)
-            },
-            onDismiss = { activePickerTarget = null }
-        )
+            }
+        }
+        onDispose { }
     }
 }
 
 @Composable
 private fun ConnectedDevicesModal(
+    visible: Boolean,
     devices: List<ConnectedHostDevice>,
     isLoading: Boolean,
     isUpdating: Boolean,
@@ -804,7 +844,8 @@ private fun ConnectedDevicesModal(
     interactive: Boolean,
     tokens: SpatialGlassTokens,
     onDeleteDevice: (ConnectedHostDevice) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExitFinished: () -> Unit = {}
 ) {
     val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
     var devicePendingDelete by remember { mutableStateOf<ConnectedHostDevice?>(null) }
@@ -816,32 +857,15 @@ private fun ConnectedDevicesModal(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    InAppGlassModalOverlay(
+        visible = visible,
+        tokens = tokens,
+        tucked = devicePendingDelete != null,
+        onDismiss = onDismiss,
+        cornerRadius = 32.dp,
+        contentPadding = 20.dp,
+        onExitFinished = onExitFinished
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .optionalBackdropBlur(16.dp)
-                    .background(tokens.modalScrimColor)
-                    .spatialGlassClickable(onClick = onDismiss)
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
-                    .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
-                    .padding(22.dp)
-            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1006,37 +1030,17 @@ private fun ConnectedDevicesModal(
                     }
                 }
             }
-        }
-    }
 
     val targetToDelete = devicePendingDelete
     if (targetToDelete != null) {
-        Dialog(
-            onDismissRequest = { devicePendingDelete = null },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
+        InAppGlassModalOverlay(
+            visible = true,
+            tokens = tokens,
+            onDismiss = { devicePendingDelete = null },
+            horizontalPadding = 28.dp,
+            cornerRadius = 28.dp,
+            contentPadding = 20.dp
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .optionalBackdropBlur(16.dp)
-                        .background(tokens.modalScrimColor)
-                        .spatialGlassClickable(onClick = { devicePendingDelete = null })
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 24.dp)
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp, isModal = true)
-                        .padding(20.dp)
-                ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1102,8 +1106,6 @@ private fun ConnectedDevicesModal(
                 }
             }
         }
-    }
-}
 
 @Composable
 private fun EqualizerModeTile(
@@ -1235,61 +1237,13 @@ private fun SpatialGlassSwitch(
     enabled: Boolean = true,
     tokens: SpatialGlassTokens
 ) {
-    val trackWidth = 46.dp
-    val trackHeight = 26.dp
-    val thumbSize = 20.dp
-    val thumbPadding = 3.dp
-
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) tokens.accentEmerald else tokens.glassRecessedWell,
-        animationSpec = tween(durationMillis = 180),
-        label = "switch_track_color"
+    OriginGlassSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        tokens = tokens
     )
-    val trackBorderColor by animateColorAsState(
-        targetValue = if (checked) tokens.accentEmeraldGlassBorder else tokens.glassBorderOuter,
-        animationSpec = tween(durationMillis = 180),
-        label = "switch_track_border"
-    )
-
-    val thumbTarget = if (checked) 1f else 0f
-    val thumbProgress by animateFloatAsState(
-        targetValue = thumbTarget,
-        animationSpec = spring(
-            dampingRatio = 0.85f,
-            stiffness = 700f
-        ),
-        label = "switch_thumb_position"
-    )
-
-    val shape = CircleShape
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val maxOffsetPx = with(density) { (trackWidth - thumbSize - thumbPadding * 2).toPx() }
-
-    Box(
-        modifier = modifier
-            .size(trackWidth, trackHeight)
-            .clip(shape)
-            .background(trackColor)
-            .border(1.dp, trackBorderColor, shape)
-            .then(
-                if (enabled && onCheckedChange != null) {
-                    Modifier.spatialGlassClickable { onCheckedChange(!checked) }
-                } else Modifier
-            )
-            .padding(thumbPadding),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .size(thumbSize)
-                .graphicsLayer {
-                    translationX = thumbProgress * maxOffsetPx
-                }
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
-        )
-    }
 }
 
 @Composable
@@ -1356,6 +1310,7 @@ private fun ModernGestureSlotTile(
 
 @Composable
 private fun GestureActionPickerModal(
+    visible: Boolean,
     target: ActiveGesturePickerTarget,
     currentAction: TouchGestureAction,
     currentRawCode: Int?,
@@ -1369,7 +1324,8 @@ private fun GestureActionPickerModal(
     tokens: SpatialGlassTokens,
     onSelectAction: (TouchGestureAction) -> Unit,
     onToggleHoldCycleMode: (HoldCycleMode) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExitFinished: () -> Unit = {}
 ) {
     val allowedActions = remember(target.slot) {
         TouchGestureAction.actionsForSlot(target.slot)
@@ -1377,32 +1333,14 @@ private fun GestureActionPickerModal(
     val activeModes = HoldCycleMode.fromMask(holdCycleMask)
     val accentColor = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    InAppGlassModalOverlay(
+        visible = visible,
+        tokens = tokens,
+        onDismiss = onDismiss,
+        cornerRadius = 32.dp,
+        contentPadding = 20.dp,
+        onExitFinished = onExitFinished
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .optionalBackdropBlur(16.dp)
-                    .background(tokens.modalScrimColor)
-                    .spatialGlassClickable(onClick = onDismiss)
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
-                    .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
-                    .padding(22.dp)
-            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1456,24 +1394,6 @@ private fun GestureActionPickerModal(
                         )
                     }
 
-                    AnimatedVisibility(visible = isUpdating) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = accentColor
-                            )
-                            Text(
-                                text = pendingActionLabel ?: "Applying...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.textSecondary
-                            )
-                        }
-                    }
-
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1515,22 +1435,10 @@ private fun GestureActionPickerModal(
                                         color = tokens.textPrimary
                                     )
 
-                                    if (isSelected) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(tokens.accentEmeraldHighlight)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
+                                    OriginAnimatedCheckmark(
+                                        selected = isSelected,
+                                        tokens = tokens
+                                    )
                                 }
 
                                 if (target.slot == TouchGestureSlot.LONG_PRESS &&
@@ -1650,5 +1558,3 @@ private fun GestureActionPickerModal(
                 }
             }
         }
-    }
-}

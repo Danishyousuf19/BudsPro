@@ -62,11 +62,17 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -173,7 +179,10 @@ fun EarbudsPopupContent(
     manualLiftProgress: Float? = null,
     onDismiss: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val glassTuning = LocalGlassTuning.current
+    val systemDark = isSystemInDarkTheme()
+    val isDark = glassTuning.themeMode.resolveDark(systemDark)
+    val tokens = rememberSpatialGlassTokens(isDark = isDark, tuning = glassTuning)
     val density = LocalDensity.current
     val isLandscape = displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270
 
@@ -226,94 +235,119 @@ fun EarbudsPopupContent(
 
     // Full-card drop shadow tuned per theme (applied before clip so outer shadow shows on all sides)
     val cardShadowColor = if (isDark) {
-        Color.Black.copy(alpha = 0.72f)
+        Color.Black.copy(alpha = 0.56f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.30f)
+        Color(0xFF183462).copy(alpha = 0.22f)
     }
-    val cardMaxShadowPx = with(density) { (if (isDark) 18.dp else 14.dp).toPx() }
+    val cardMaxShadowPx = with(density) { (if (isDark) 20.dp else 16.dp).toPx() }
 
-    // Dark mode: untouched AMOLED obsidian glass
-    // Light mode: cool platinum frosted acrylic gradient for crisp contrast with white earbuds
+    // Noise blur grain texture generator for frosted glass feel
+    val noiseGrainTexture = rememberNoiseGrainTexture()
+    val noiseShader = remember(noiseGrainTexture) {
+        ImageShader(noiseGrainTexture, TileMode.Repeated, TileMode.Repeated)
+    }
+    val noisePaint = remember(noiseShader, isDark) {
+        Paint().apply {
+            shader = noiseShader
+            alpha = if (isDark) 0.38f else 0.24f
+        }
+    }
+
+    // Realistic Liquid Glass surface (reduced transparency & deep blackish obsidian tint in dark mode)
+    val rawPopupAlpha = glassTuning.resolvedPopupOpacity(isDark)
+    val popupAlpha = if (isDark) rawPopupAlpha.coerceIn(0.965f, 0.985f) else rawPopupAlpha.coerceIn(0.93f, 0.96f)
     val glassBackground = if (isDark) {
+        // Light-to-dark gradient from bottom to top (bottom: lighter 0xFF121620, top: darker 0xFF05070D)
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF0E0E10).copy(alpha = 0.94f),
-                Color(0xFF050506).copy(alpha = 0.96f),
-                Color(0xFF000000).copy(alpha = 0.98f)
+                Color(0xFF05070D).copy(alpha = (popupAlpha + 0.010f).coerceAtMost(0.99f)),
+                Color(0xFF0A0C14).copy(alpha = popupAlpha),
+                Color(0xFF121620).copy(alpha = (popupAlpha + 0.010f).coerceAtMost(0.99f))
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFF5F8FC).copy(alpha = 0.95f),
-                Color(0xF2F1F1F1).copy(alpha = 0.92f),
-                Color(0xFFDCE3EC).copy(alpha = 0.93f)
+                Color(0xFFFFFFFF).copy(alpha = (popupAlpha + 0.04f).coerceAtMost(0.98f)),
+                Color(0xFFF0F5FC).copy(alpha = popupAlpha),
+                Color(0xFFE3ECF9).copy(alpha = (popupAlpha + 0.03f).coerceAtMost(0.98f))
             )
         )
     }
 
+    val specAlpha = glassTuning.resolvedSpecularAlpha(isDark)
     val topFrostSheen = if (isDark) {
         Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.09f),
-                Color.Transparent
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = (specAlpha * 0.52f).coerceIn(0f, 0.26f)),
+                0.28f to Color(0xFF55D0FF).copy(alpha = (specAlpha * 0.14f).coerceIn(0f, 0.08f)),
+                0.65f to Color.Transparent,
+                1.00f to Color(0xFF1B76FF).copy(alpha = 0.06f)
             )
         )
     } else {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = 0.82f),
-                0.35f to Color.White.copy(alpha = 0.25f),
-                1.00f to Color.Transparent
+                0.00f to Color.White.copy(alpha = (specAlpha * 0.90f).coerceIn(0f, 0.92f)),
+                0.35f to Color.White.copy(alpha = 0.28f),
+                1.00f to Color(0xFF1A75FF).copy(alpha = 0.06f)
             )
         )
     }
 
-    // Diagonal 2-opposite-corner glass border for both dark & light modes
+    // Liquid Glass Specular Border:
+    // Dark mode: Ghost white (0xFFF8FAFC) on top-left (0.00f) and bottom-right (1.00f) corners; all other edges quietly dimmed.
+    val borderAlpha = glassTuning.resolvedBorderAlpha(isDark)
+    val ghostWhite = Color(0xFFF8FAFC)
     val borderBrush = if (isDark) {
+        val ghostCornerAlpha = (0.75f * borderAlpha * 1.8f).coerceIn(0.40f, 0.98f)
+        val dimEdgeAlpha = (0.12f * borderAlpha).coerceIn(0.04f, 0.25f)
+        val dimMidAlpha = (0.22f * borderAlpha).coerceIn(0.06f, 0.40f)
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = 0.40f),
-                0.23f to Color.White.copy(alpha = 0.15f),
-                0.37f to Color.White.copy(alpha = 0.06f),
-                0.63f to Color.White.copy(alpha = 0.06f),
-                0.77f to Color.White.copy(alpha = 0.15f),
-                1.00f to Color.White.copy(alpha = 0.40f)
+                0.00f to ghostWhite.copy(alpha = ghostCornerAlpha),
+                0.22f to ghostWhite.copy(alpha = dimEdgeAlpha),
+                0.40f to Color.Black.copy(alpha = dimMidAlpha),
+                0.60f to Color.Black.copy(alpha = dimMidAlpha),
+                0.78f to ghostWhite.copy(alpha = dimEdgeAlpha),
+                1.00f to ghostWhite.copy(alpha = ghostCornerAlpha)
             ),
             start = Offset.Zero,
             end = Offset.Infinite
         )
     } else {
+        val cornerAlpha = (0.96f * borderAlpha).coerceIn(0.30f, 1.0f)
+        val oppositeCornerAlpha = (0.75f * borderAlpha).coerceIn(0.22f, 0.90f)
+        val edgeAlpha = (0.62f * borderAlpha).coerceIn(0.18f, 0.85f)
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFF1E293B).copy(alpha = 0.88f),
-                0.25f to Color(0xFF334155).copy(alpha = 0.60f),
-                0.40f to Color(0xFF64748B).copy(alpha = 0.21f),
-                0.60f to Color(0xFF64748B).copy(alpha = 0.21f),
-                0.75f to Color(0xFF334155).copy(alpha = 0.60f),
-                1.00f to Color(0xFF1E293B).copy(alpha = 0.88f)
+                0.00f to Color.White.copy(alpha = cornerAlpha),
+                0.22f to Color.White.copy(alpha = edgeAlpha),
+                0.40f to Color.White.copy(alpha = oppositeCornerAlpha),
+                0.60f to Color.White.copy(alpha = oppositeCornerAlpha),
+                0.78f to Color.White.copy(alpha = edgeAlpha),
+                1.00f to Color.White.copy(alpha = cornerAlpha)
             ),
             start = Offset.Zero,
             end = Offset.Infinite
         )
     }
 
-    // Dark mode uses subtle black edge depth; light mode uses luminous white glass bevel
     val innerEdgeShadowColor = if (isDark) {
-        Color.Black.copy(alpha = 0.16f)
+        Color.Black.copy(alpha = 0.14f)
     } else {
         Color.White.copy(alpha = 0.45f)
     }
     val innerRimHairlineColor = if (isDark) {
-        Color.Black.copy(alpha = 0.22f)
+        Color.White.copy(alpha = (specAlpha * 0.42f).coerceIn(0.04f, 0.20f))
     } else {
-        Color.White.copy(alpha = 0.88f)
+        Color.White.copy(alpha = (specAlpha * 0.92f).coerceIn(0.25f, 0.92f))
     }
 
-    val primaryTextColor = if (isDark) Color(0xFFF5F5F7) else Color(0xFF0F172A)
-    val secondaryTextColor = if (isDark) Color(0xFF9E9EA8) else Color(0xFF475569)
-    val connectedAccent = if (isDark) Color(0xFF34D399) else Color(0xFF15803D)
-    val handleColor = if (isDark) Color.White.copy(alpha = 0.26f) else Color(0xFF334155).copy(alpha = 0.24f)
+    val primaryTextColor = tokens.textPrimary
+    val secondaryTextColor = tokens.textSecondary
+    val connectedAccent = tokens.mintText
+    val handleColor = if (isDark) Color.White.copy(alpha = 0.26f) else Color(0xFF182A44).copy(alpha = 0.22f)
 
     val batteryItems = remember(status) {
         if (status.isPreview) {
@@ -443,6 +477,14 @@ fun EarbudsPopupContent(
             .background(topFrostSheen)
             .drawWithContent {
                 drawContent()
+
+                // Draw noise blur grain texture layer (gives realistic frosted noise blur feel)
+                drawIntoCanvas { canvas ->
+                    canvas.drawRect(
+                        rect = androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
+                        paint = noisePaint
+                    )
+                }
 
                 drawRect(
                     brush = Brush.verticalGradient(
@@ -1138,7 +1180,7 @@ private fun EarbudsPhotoStage(
                         ),
                         radiusX = caseWidthPx * 0.56f,
                         radiusY = caseHeightPx * 0.58f,
-                        color = Color(0xFFE2E8F0).copy(alpha = 0.09f)
+                        color = Color(0xFFE2E8F0).copy(alpha = 0.009f)
                     )
                 }
 
@@ -1443,14 +1485,19 @@ private fun VerticalBatteryRingTile(
     )
 
     val ringColor = when {
-        item.percent <= 20 -> Color(0xFFEF4444)
+        item.percent <= 20 -> Color(0xFFFF4D61)
         item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> if (isDark) Color(0xFF34D399) else Color(0xFF16A34A)
+        else -> Color(0xFF2CE0B8)
+    }
+    val ringStartColor = when {
+        item.percent <= 20 -> Color(0xFFFF4D61)
+        item.percent <= 40 -> Color(0xFFF59E0B)
+        else -> Color(0xFF1B76FF)
     }
     val trackColor = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.10f)
     } else {
-        Color(0xFF334155).copy(alpha = 0.16f)
+        Color(0xFF122A4E).copy(alpha = 0.09f)
     }
 
     Column(
@@ -1471,7 +1518,7 @@ private fun VerticalBatteryRingTile(
                     style = stroke
                 )
                 drawArc(
-                    color = ringColor,
+                    brush = Brush.linearGradient(listOf(ringStartColor, ringColor)),
                     startAngle = -90f,
                     sweepAngle = 360f * sweepProgress,
                     useCenter = false,
@@ -1482,7 +1529,8 @@ private fun VerticalBatteryRingTile(
                 text = "${item.percent}%",
                 color = primaryTextColor,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
             )
         }
         Text(
@@ -1517,14 +1565,19 @@ private fun BatteryRingRow(
     val ringSize = if (compact) 38.dp else 54.dp
     val strokeWidth = if (compact) 3.dp else 4.dp
     val ringColor = when {
-        item.percent <= 20 -> Color(0xFFEF4444)
+        item.percent <= 20 -> Color(0xFFFF4D61)
         item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> if (isDark) Color(0xFF34D399) else Color(0xFF16A34A)
+        else -> Color(0xFF2CE0B8)
+    }
+    val ringStartColor = when {
+        item.percent <= 20 -> Color(0xFFFF4D61)
+        item.percent <= 40 -> Color(0xFFF59E0B)
+        else -> Color(0xFF1B76FF)
     }
     val trackColor = if (isDark) {
-        Color.White.copy(alpha = 0.16f)
+        Color.White.copy(alpha = 0.10f)
     } else {
-        Color(0xFF334155).copy(alpha = 0.16f)
+        Color(0xFF122A4E).copy(alpha = 0.09f)
     }
 
     Row(
@@ -1545,7 +1598,7 @@ private fun BatteryRingRow(
                     style = stroke
                 )
                 drawArc(
-                    color = ringColor,
+                    brush = Brush.linearGradient(listOf(ringStartColor, ringColor)),
                     startAngle = -90f,
                     sweepAngle = 360f * sweepProgress,
                     useCenter = false,
@@ -1573,5 +1626,22 @@ private fun BatteryRingRow(
                 fontSize = if (compact) 10.sp else 12.sp
             )
         }
+    }
+}
+
+@Composable
+private fun rememberNoiseGrainTexture(): ImageBitmap {
+    return remember {
+        val size = 128
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val random = java.util.Random(1337)
+        val pixels = IntArray(size * size)
+        for (i in pixels.indices) {
+            val noiseVal = random.nextInt(255)
+            val alpha = random.nextInt(22) + 8
+            pixels[i] = android.graphics.Color.argb(alpha, noiseVal, noiseVal, noiseVal)
+        }
+        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+        bitmap.asImageBitmap()
     }
 }

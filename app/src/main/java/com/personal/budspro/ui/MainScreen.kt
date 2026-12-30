@@ -22,9 +22,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +57,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -75,6 +83,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -93,8 +102,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +118,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.personal.budspro.data.AppThemeMode
 import com.personal.budspro.data.AudioDeviceClassifier
 import com.personal.budspro.data.AudioDeviceType
 import com.personal.budspro.data.EarbudStatus
@@ -129,13 +142,17 @@ private data class PairedDeviceItem(
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
-    var darkOverride by remember { mutableStateOf<Boolean?>(null) }
-    val isDark = darkOverride ?: systemDark
-    val tokens = rememberSpatialGlassTokens(isDark)
     val repo = remember { PopupSettingsRepository(context) }
+    val glassTuning by PopupSettingsRepository.glassConfigFlow.collectAsState()
+    val isDark = glassTuning.themeMode.resolveDark(systemDark)
+    val tokens = rememberSpatialGlassTokens(isDark = isDark, tuning = glassTuning)
+    val toastState = rememberGlassToastState()
+    val modalHostState = rememberInAppModalHostState()
+    val density = LocalDensity.current
 
     var config by remember { mutableStateOf(repo.load()) }
     var widthPercent by remember { mutableFloatStateOf(config.widthPercent) }
@@ -331,19 +348,98 @@ fun MainScreen() {
 
     val allGranted = bluetoothGranted && overlayGranted && batteryOptIgnored
 
-    SpatialAmbientBackground(tokens = tokens) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
-            Column(
+    val anyModalOpen = showDevicePicker ||
+        showPopupAppearanceDialog ||
+        showResetConfirmDialog ||
+        showFindBudsDialog ||
+        modalHostState.isAnyOpen
+
+    val stageScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (anyModalOpen && !tokens.reducedMotion) MotionSpecs.STAGE_PUSHBACK_SCALE else 1f,
+        animationSpec = tween(
+            durationMillis = if (tokens.reducedMotion) 1 else MotionSpecs.STAGE_PUSHBACK_MS,
+            easing = MotionSpecs.EaseSmooth
+        ),
+        label = "stage_pushback_scale"
+    )
+    val stageDimAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (anyModalOpen) 0.08f else 0f,
+        animationSpec = tween(
+            durationMillis = if (tokens.reducedMotion) 1 else MotionSpecs.STAGE_PUSHBACK_MS,
+            easing = MotionSpecs.EaseSmooth
+        ),
+        label = "stage_dim_alpha"
+    )
+
+    val stageRawLayer = rememberGraphicsLayer()
+    val stageBlurredLayer = rememberGraphicsLayer()
+    val stageBackdropState = remember(stageBlurredLayer) { BackdropLayerState(stageBlurredLayer) }
+    val modalBlurPx = with(density) { (glassTuning.blurRadiusDp * 0.55f).coerceIn(0f, 24f).dp.toPx() }
+    val stageRenderEffect = remember(modalBlurPx, glassTuning.enableRealTimeBlur, glassTuning.saturation) {
+        if (glassTuning.enableRealTimeBlur) {
+            createGlassRenderEffect(modalBlurPx, (glassTuning.saturation * 0.85f).coerceIn(1.0f, 1.8f))
+        } else null
+    }
+    val keepStageRecorded = anyModalOpen || stageScale < 0.998f || stageDimAlpha > 0.002f
+
+    val themeIconRotation by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isDark) 360f else 0f,
+        animationSpec = tween(
+            durationMillis = if (tokens.reducedMotion) 1 else MotionSpecs.THEME_ICON_IN_MS,
+            easing = MotionSpecs.SpringBouncy
+        ),
+        label = "theme_icon_spin"
+    )
+
+    CompositionLocalProvider(
+        LocalGlassToast provides toastState,
+        LocalInAppModalHost provides modalHostState,
+        LocalStageBackdrop provides stageBackdropState
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Recorded Stage (orbs + scrollable cards) with OriginOS pushback synced cleanly with modal enter/exit
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .graphicsLayer {
+                        scaleX = stageScale
+                        scaleY = stageScale
+                    }
+                    .drawWithContent {
+                        if (keepStageRecorded) {
+                            stageRawLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            if (stageRenderEffect != null) {
+                                stageBlurredLayer.renderEffect = stageRenderEffect
+                                stageBlurredLayer.record {
+                                    drawLayer(stageRawLayer)
+                                }
+                                stageBackdropState.isReady = true
+                            } else {
+                                stageBlurredLayer.renderEffect = null
+                                stageBackdropState.isReady = false
+                            }
+                            drawLayer(stageRawLayer)
+                        } else {
+                            stageBackdropState.isReady = false
+                            this@drawWithContent.drawContent()
+                        }
+                    }
             ) {
+                SpatialAmbientBackground(tokens = tokens) {
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        modifier = Modifier.fillMaxSize()
+                    ) { innerPadding ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(tokens.cardSpacing)
+                        ) {
                 // 1. TOP APP HEADER (Wordmark + Ready Pill on Left, Global Controls + Dark/Light Toggle on Right)
                 Row(
                     modifier = Modifier
@@ -428,7 +524,7 @@ fun MainScreen() {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable {
                                     showPopupAppearanceDialog = true
@@ -445,17 +541,26 @@ fun MainScreen() {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .spatialGlassClickable {
-                                    darkOverride = !isDark
+                                    val nextMode = if (isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                    repo.updateThemeMode(nextMode)
+                                    showAppToast(
+                                        context = context,
+                                        toastState = toastState,
+                                        useGlassToast = glassTuning.useGlassToast,
+                                        message = if (nextMode == AppThemeMode.DARK) "Obsidian Slate" else "Glacial Pearl"
+                                    )
                                 }
                         ) {
                             Icon(
-                                imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                imageVector = if (isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                                 contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
                                 tint = tokens.textPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = themeIconRotation }
                             )
                         }
                     }
@@ -511,8 +616,8 @@ fun MainScreen() {
                                             .clip(CircleShape)
                                             .background(
                                                 if (dev.isConnected) {
-                                                    if (isSelected) tokens.accentEmeraldHighlight
-                                                    else tokens.accentEmerald.copy(alpha = 0.55f)
+                                                    if (isSelected) tokens.mint
+                                                    else tokens.mint.copy(alpha = 0.55f)
                                                 } else {
                                                     tokens.textMuted.copy(alpha = 0.5f)
                                                 }
@@ -523,7 +628,7 @@ fun MainScreen() {
                                         text = if (dev.isConnected) dev.deviceName else "No Device",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) tokens.textPrimary else tokens.textSecondary,
+                                        color = if (isSelected) tokens.accentText else tokens.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -652,8 +757,8 @@ fun MainScreen() {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-                            .padding(16.dp)
+                            .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+                            .padding(tokens.cardPadding)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
@@ -725,36 +830,25 @@ fun MainScreen() {
             }
         }
     }
+    }
 
-    // IN-APP FROSTED GLASS DIALOG: TARGET DEVICES / SELECT PAIRED DEVICES (Blurred Backdrop + Deeper Modal Card)
-    if (showDevicePicker) {
-        Dialog(
-            onDismissRequest = { showDevicePicker = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Blurred + frosted scrim backdrop (blocks accidental interaction with dashboard)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .optionalBackdropBlur(16.dp)
-                        .background(tokens.modalScrimColor)
-                        .spatialGlassClickable { showDevicePicker = false }
-                )
+    // Subtle dim layer synced with modal stage pushback
+    if (stageDimAlpha > 0.001f) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = stageDimAlpha))
+        )
+    }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
-                        .padding(22.dp)
-                ) {
+    // IN-APP FROSTED GLASS MODAL: TARGET DEVICES / SELECT PAIRED DEVICES
+    InAppGlassModalOverlay(
+        visible = showDevicePicker,
+        tokens = tokens,
+        onDismiss = { showDevicePicker = false },
+        cornerRadius = 32.dp,
+        contentPadding = 20.dp
+    ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -915,7 +1009,8 @@ fun MainScreen() {
                                                 Text(
                                                     text = device.address,
                                                     style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontFamily = FontFamily.Monospace
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFeatureSettings = "tnum"
                                                     ),
                                                     color = tokens.textSecondary
                                                 )
@@ -929,39 +1024,16 @@ fun MainScreen() {
 
                     }
                 }
-            }
-        }
-    }
 
-    // IN-APP FROSTED GLASS DIALOG: POPUP APPEARANCE STUDIO (Blurred Backdrop + Deeper Modal Card)
-    if (showPopupAppearanceDialog) {
-        Dialog(
-            onDismissRequest = { showPopupAppearanceDialog = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // Blurred + frosted scrim backdrop (blocks accidental interaction with dashboard)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .optionalBackdropBlur(16.dp)
-                        .background(tokens.modalScrimColor)
-                        .spatialGlassClickable { showPopupAppearanceDialog = false }
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 28.dp, isModal = true)
-                        .padding(22.dp)
-                ) {
+    // IN-APP FROSTED GLASS MODAL: POPUP APPEARANCE STUDIO
+    InAppGlassModalOverlay(
+        visible = showPopupAppearanceDialog,
+        tokens = tokens,
+        tucked = showResetConfirmDialog,
+        onDismiss = { showPopupAppearanceDialog = false },
+        cornerRadius = 32.dp,
+        contentPadding = 20.dp
+    ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1063,30 +1135,70 @@ fun MainScreen() {
                             )
                         }
 
-                        // Popup Actions Row (Preview Popup + Reset Defaults)
+                        // Docked Transparent Action Bar (Preview Popup + Reset Defaults)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp)
+                                .clip(CircleShape)
+                                .background(tokens.glassRecessedWell)
+                                .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                .padding(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val pillShape = RoundedCornerShape(14.dp)
+                            val previewInteraction = remember { MutableInteractionSource() }
+                            val isPreviewPressed by previewInteraction.collectIsPressedAsState()
+                            val previewScale by animateFloatAsState(
+                                targetValue = if (isPreviewPressed) 0.96f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "preview_scale"
+                            )
+                            val eyeAnim = remember { Animatable(1f) }
+                            var previewPulseBorder by remember { mutableStateOf(false) }
+
+                            val previewBgColor by animateColorAsState(
+                                targetValue = if (isPreviewPressed) tokens.accentTint.copy(alpha = 0.28f) else tokens.accentTint,
+                                animationSpec = tween(140),
+                                label = "preview_bg_color"
+                            )
+                            val previewBorderColor by animateColorAsState(
+                                targetValue = if (previewPulseBorder || isPreviewPressed) tokens.accentText.copy(alpha = 0.70f) else tokens.accentBorder,
+                                animationSpec = tween(140),
+                                label = "preview_border_color"
+                            )
 
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .spatialGlassElevatedPill(
-                                        tokens = tokens,
-                                        shape = pillShape,
-                                        cornerRadiusForSpecular = 14.dp
-                                    )
-                                    .spatialGlassClickable {
+                                    .height(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = previewScale
+                                        scaleY = previewScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(previewBgColor)
+                                    .border(1.dp, previewBorderColor, CircleShape)
+                                    .spatialGlassClickable(interactionSource = previewInteraction) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        coroutineScope.launch {
+                                            previewPulseBorder = true
+                                            eyeAnim.animateTo(1.25f, tween(80))
+                                            eyeAnim.animateTo(1.0f, tween(100, easing = FastOutSlowInEasing))
+                                            previewPulseBorder = false
+                                        }
+
                                         if (!Settings.canDrawOverlays(context)) {
-                                            Toast.makeText(
-                                                context,
-                                                "Please allow 'Display Over Other Apps' first",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            showAppToast(
+                                                context = context,
+                                                toastState = toastState,
+                                                useGlassToast = glassTuning.useGlassToast,
+                                                message = "Please allow 'Display Over Other Apps' first"
+                                            )
                                             val intent = Intent(
                                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                                 Uri.parse("package:${context.packageName}")
@@ -1135,179 +1247,200 @@ fun MainScreen() {
                                     Icon(
                                         imageVector = Icons.Rounded.Visibility,
                                         contentDescription = null,
-                                        tint = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = tokens.accentText,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .graphicsLayer {
+                                                scaleX = eyeAnim.value
+                                                scaleY = eyeAnim.value
+                                            }
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Preview Popup",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = tokens.textPrimary
+                                        color = tokens.accentText
                                     )
                                 }
                             }
 
+                            val resetInteraction = remember { MutableInteractionSource() }
+                            val isResetPressed by resetInteraction.collectIsPressedAsState()
+                            val resetScale by animateFloatAsState(
+                                targetValue = if (isResetPressed) 0.96f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "reset_scale"
+                            )
+                            val resetRotation = remember { Animatable(0f) }
+
+                            val resetBgColor by animateColorAsState(
+                                targetValue = if (isResetPressed) tokens.coralBg.copy(alpha = 0.35f) else tokens.coralBg,
+                                animationSpec = tween(140),
+                                label = "reset_bg_color"
+                            )
+                            val resetBorderColor by animateColorAsState(
+                                targetValue = if (isResetPressed) tokens.coral.copy(alpha = 0.65f) else tokens.coralBorder,
+                                animationSpec = tween(140),
+                                label = "reset_border_color"
+                            )
+
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .spatialGlassElevatedPill(
-                                        tokens = tokens,
-                                        shape = pillShape,
-                                        cornerRadiusForSpecular = 14.dp
-                                    )
-                                    .spatialGlassClickable {
+                                    .size(48.dp)
+                                    .graphicsLayer {
+                                        scaleX = resetScale
+                                        scaleY = resetScale
+                                    }
+                                    .clip(CircleShape)
+                                    .background(resetBgColor)
+                                    .border(1.dp, resetBorderColor, CircleShape)
+                                    .spatialGlassClickable(
+                                        interactionSource = resetInteraction,
+                                        rippleColor = tokens.coral.copy(alpha = 0.25f)
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        coroutineScope.launch {
+                                            resetRotation.animateTo(
+                                                targetValue = resetRotation.value - 360f,
+                                                animationSpec = tween(420, easing = FastOutSlowInEasing)
+                                            )
+                                        }
                                         showResetConfirmDialog = true
                                     }
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RestartAlt,
-                                        contentDescription = null,
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Reset Defaults",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = tokens.textPrimary
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = "Reset Defaults",
+                                    tint = tokens.coral,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer { rotationZ = resetRotation.value }
+                                )
                             }
                         }
 
 
                     }
+                }
+
+    // IN-APP FROSTED GLASS MODAL: FIND MY EARBUDS / DEVICE
+    val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
+    FindMyEarbudsModal(
+        visible = showFindBudsDialog,
+        connectedDevices = connectedDevices,
+        selectedAddress = findTargetAddress,
+        onSelectDevice = { findTargetAddress = it },
+        isDark = isDark,
+        isRinging = anyRinging,
+        onToggleSound = { targetAddr ->
+            if (anyRinging) {
+                EarbudRfcommController.stopFindMyEarbuds()
+            } else {
+                EarbudRfcommController.startFindMyEarbuds(
+                    context = context,
+                    targetAddress = targetAddr
+                )
+            }
+        },
+        onDismiss = { showFindBudsDialog = false }
+    )
+
+    // HOST NESTED FULL-SCREEN MODALS (e.g., T310 Connected Devices & Gesture Picker)
+    modalHostState.slots.values.forEach { renderModal ->
+        renderModal()
+    }
+
+    // IN-APP FROSTED GLASS MODAL: RESET POPUP CONFIG CONFIRMATION
+    InAppGlassModalOverlay(
+        visible = showResetConfirmDialog,
+        tokens = tokens,
+        onDismiss = { showResetConfirmDialog = false },
+        horizontalPadding = 28.dp,
+        cornerRadius = 28.dp,
+        contentPadding = 20.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = "Reset Popup Settings?",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = tokens.textPrimary
+            )
+
+            Text(
+                text = "Are you sure you want to reset width, height, and corner radius to default values?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textSecondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(tokens.nestedBg)
+                        .border(1.dp, tokens.nestedBorder, RoundedCornerShape(16.dp))
+                        .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
+                        .padding(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .spatialGlassElevatedPill(
+                            tokens = tokens,
+                            shape = RoundedCornerShape(16.dp),
+                            cornerRadiusForSpecular = 16.dp
+                        )
+                        .spatialGlassClickable {
+                            repo.resetDefaults()
+                            config = repo.load()
+                            widthPercent = config.widthPercent
+                            heightDp = config.heightDp
+                            cornerRadiusDp = config.cornerRadiusDp
+                            showResetConfirmDialog = false
+                            showAppToast(
+                                context = context,
+                                toastState = toastState,
+                                useGlassToast = glassTuning.useGlassToast,
+                                message = "Popup settings reset to defaults"
+                            )
+                        }
+                        .padding(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Reset",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.accentText
+                    )
                 }
             }
         }
     }
 
-    // IN-APP FROSTED GLASS DIALOG: FIND MY EARBUDS / DEVICE
-    if (showFindBudsDialog) {
-        val anyRinging = connectedDevices.any { it.isRinging } || telemetry.isRinging
-        FindMyEarbudsModal(
-            connectedDevices = connectedDevices,
-            selectedAddress = findTargetAddress,
-            onSelectDevice = { findTargetAddress = it },
-            isDark = isDark,
-            isRinging = anyRinging,
-            onToggleSound = { targetAddr ->
-                if (anyRinging) {
-                    EarbudRfcommController.stopFindMyEarbuds()
-                } else {
-                    EarbudRfcommController.startFindMyEarbuds(
-                        context = context,
-                        targetAddress = targetAddr
-                    )
-                }
-            },
-            onDismiss = { showFindBudsDialog = false }
-        )
-    }
-
-    // IN-APP FROSTED GLASS DIALOG: RESET POPUP CONFIG CONFIRMATION
-    if (showResetConfirmDialog) {
-        Dialog(
-            onDismissRequest = { showResetConfirmDialog = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .optionalBackdropBlur(16.dp)
-                        .background(tokens.modalScrimColor)
-                        .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 24.dp)
-                        .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp, isModal = true)
-                        .padding(20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = "Reset Popup Settings?",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = tokens.textPrimary
-                        )
-
-                        Text(
-                            text = "Are you sure you want to reset width, height, and corner radius to default values?",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.glassRecessedWell)
-                                    .border(1.dp, tokens.glassBorderOuter, RoundedCornerShape(14.dp))
-                                    .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
-                                    .padding(vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Cancel",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.textPrimary
-                                )
-                            }
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(tokens.accentEmeraldGlassFill)
-                                    .border(1.dp, tokens.accentEmeraldGlassBorder, RoundedCornerShape(14.dp))
-                                    .spatialGlassClickable {
-                                        repo.resetDefaults()
-                                        config = repo.load()
-                                        widthPercent = config.widthPercent
-                                        heightDp = config.heightDp
-                                        cornerRadiusDp = config.cornerRadiusDp
-                                        showResetConfirmDialog = false
-                                    }
-                                    .padding(vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Reset",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    // FLOATING GLASS TOAST PILL HOST (Always on top)
+    GlassToastHost(state = toastState, tokens = tokens)
         }
     }
 }
@@ -1328,8 +1461,8 @@ private fun NoiseControlStudioCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .spatialGlassCard(tokens = tokens, cornerRadius = 24.dp)
-            .padding(18.dp)
+            .spatialGlassCard(tokens = tokens, cornerRadius = tokens.cardCornerRadius)
+            .padding(tokens.cardPadding)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(
@@ -1603,7 +1736,6 @@ private fun PermissionActionRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MaterialStudioSlider(
     label: String,
@@ -1613,85 +1745,14 @@ private fun MaterialStudioSlider(
     tokens: SpatialGlassTokens,
     onValueChange: (Float) -> Unit
 ) {
-    val activeBrush = Brush.horizontalGradient(
-        colors = listOf(tokens.accentEmerald, tokens.accentEmeraldHighlight)
+    OriginCapsuleSlider(
+        label = label,
+        valueText = valueText,
+        value = value,
+        range = range,
+        tokens = tokens,
+        onValueChange = onValueChange
     )
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(tokens.glassRecessedWell)
-                    .border(0.5.dp, tokens.glassBorderOuter, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = "tnum"
-                    ),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (tokens.isDark) tokens.accentEmeraldHighlight else tokens.accentEmerald
-                )
-            }
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
-            modifier = Modifier.height(26.dp),
-            colors = SliderDefaults.colors(
-                thumbColor = tokens.textPrimary,
-                activeTrackColor = tokens.accentEmeraldHighlight,
-                inactiveTrackColor = tokens.glassRecessedWell
-            ),
-            thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .spatialGlassElevatedPill(
-                            tokens = tokens,
-                            shape = CircleShape,
-                            cornerRadiusForSpecular = 8.dp
-                        )
-                )
-            },
-            track = { sliderState ->
-                val fraction = ((sliderState.value - range.start) / (range.endInclusive - range.start))
-                    .coerceIn(0f, 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(tokens.glassRecessedWell)
-                        .border(0.5.dp, tokens.glassBorderOuter, CircleShape)
-                        .drawWithContent {
-                            drawContent()
-                            clipRect(
-                                left = 0f,
-                                top = 0f,
-                                right = size.width * fraction,
-                                bottom = size.height
-                            ) {
-                                drawRect(brush = activeBrush)
-                            }
-                        }
-                )
-            }
-        )
-    }
 }
 
 private fun checkBluetoothPermission(context: Context): Boolean {
