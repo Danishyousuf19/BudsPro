@@ -107,8 +107,8 @@ private data class BatteryRingItem(
 private enum class TouchZone { LEFT, BOTH, RIGHT }
 
 /**
- * Reference defaults matching your external overlay window sizing.
- * Used as safe fallbacks if PopupConfig ever supplies <= 0 values.
+- Reference defaults matching your external overlay window sizing.
+- Used as safe fallbacks if PopupConfig ever supplies <= 0 values.
  */
 object EarbudsPopupDefaults {
     const val WIDTH_FRACTION = 0.92f
@@ -117,10 +117,10 @@ object EarbudsPopupDefaults {
 }
 
 /**
- * Alignment, 3-zone touch, and animation constants calibrated to your assets in res/drawable-nodpi/:
- * - earbuds_case.png: 2040 x 1560 (horizontal open case)
- * - earbud_left.png:  1624 x 1624 (stem L sits left of center)
- * - earbud_right.png: 1624 x 1624 (stem R sits right of center)
+- Alignment, 3-zone touch, and animation constants calibrated to your assets in res/drawable-nodpi/:
+- - earbuds_case.png: 2040 x 1560 (horizontal open case)
+- - earbud_left.png:  1624 x 1624 (stem L sits left of center)
+- - earbud_right.png: 1624 x 1624 (stem R sits right of center)
  */
 private object EarbudsArtworkMetrics {
     const val CASE_ASPECT_RATIO = 2040f / 1560f   // ~1.3077f
@@ -1299,10 +1299,10 @@ private fun EarbudsPhotoStage(
             }
 
             // 5. Subtle live LED glow aligned to the case indicator dot (Red <= 20, Yellow 21..50, Green > 50)
-            val ledBatteryPercent = status.caseBattery 
-                ?: status.unifiedBattery 
-                ?: status.leftBattery 
-                ?: status.rightBattery 
+            val ledBatteryPercent = status.caseBattery
+                ?: status.unifiedBattery
+                ?: status.leftBattery
+                ?: status.rightBattery
                 ?: 85
 
             val ledColor = when {
@@ -1314,7 +1314,7 @@ private fun EarbudsPhotoStage(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val ledCenter = Offset(
                     x = caseLeftPx + caseWidthPx * EarbudsArtworkMetrics.CASE_LED_X_FRAC + 1f, // Moved 1 pixel to right along X axis
-                    y = caseTopPx + caseHeightPx * EarbudsArtworkMetrics.CASE_LED_Y_FRAC
+                    y = caseTopPx + caseHeightPx * EarbudsArtworkMetrics.CASE_LED_Y_FRAC - 2f
                 )
                 drawSoftEllipseShadow(
                     center = ledCenter,
@@ -1496,15 +1496,18 @@ private fun VerticalBatteryRingTile(
         label = "tile_ring_${item.label}"
     )
 
-    val ringColor = when {
-        item.percent <= 20 -> Color(0xFFFF4D61)
-        item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> Color(0xFF2CE0B8)
-    }
-    val ringStartColor = when {
-        item.percent <= 20 -> Color(0xFFFF4D61)
-        item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> Color(0xFF1B76FF)
+    val ringColors = when {
+        item.percent <= 20 -> listOf(
+            Color(0xFFFF2400),
+            Color(0xFFFF1F4B),
+            Color(0xFFFF1F6E)
+        )
+        item.percent <= 40 -> listOf(
+            Color(0xFFEA580C),
+            Color(0xFFF97316),
+            Color(0xFFEAB308)
+        )
+        else -> listOf(Color(0xFF1B76FF), Color(0xFF2CE0B8))
     }
     val trackColor = if (isDark) {
         Color.White.copy(alpha = 0.10f)
@@ -1530,7 +1533,7 @@ private fun VerticalBatteryRingTile(
                     style = stroke
                 )
                 drawArc(
-                    brush = Brush.linearGradient(listOf(ringStartColor, ringColor)),
+                    brush = Brush.linearGradient(ringColors),
                     startAngle = -90f,
                     sweepAngle = 360f * sweepProgress,
                     useCenter = false,
@@ -1576,15 +1579,18 @@ private fun BatteryRingRow(
 
     val ringSize = if (compact) 38.dp else 54.dp
     val strokeWidth = if (compact) 3.dp else 4.dp
-    val ringColor = when {
-        item.percent <= 20 -> Color(0xFFFF4D61)
-        item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> Color(0xFF2CE0B8)
-    }
-    val ringStartColor = when {
-        item.percent <= 20 -> Color(0xFFFF4D61)
-        item.percent <= 40 -> Color(0xFFF59E0B)
-        else -> Color(0xFF1B76FF)
+    val ringColors = when {
+        item.percent <= 20 -> listOf(
+            Color(0xFFFF2400),
+            Color(0xFFFF1F4B),
+            Color(0xFFFF1F6E)
+        )
+        item.percent <= 40 -> listOf(
+            Color(0xFFEA580C),
+            Color(0xFFF97316),
+            Color(0xFFEAB308)
+        )
+        else -> listOf(Color(0xFF1B76FF), Color(0xFF2CE0B8))
     }
     val trackColor = if (isDark) {
         Color.White.copy(alpha = 0.10f)
@@ -1610,7 +1616,7 @@ private fun BatteryRingRow(
                     style = stroke
                 )
                 drawArc(
-                    brush = Brush.linearGradient(listOf(ringStartColor, ringColor)),
+                    brush = Brush.linearGradient(ringColors),
                     startAngle = -90f,
                     sweepAngle = 360f * sweepProgress,
                     useCenter = false,

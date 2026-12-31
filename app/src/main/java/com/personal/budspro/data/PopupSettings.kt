@@ -17,19 +17,23 @@ enum class GlassMaterialPreset(val id: String, val label: String, val subtitle: 
 }
 
 enum class AppThemeMode(val id: String, val label: String) {
-    SYSTEM("system", "System"),
-    DARK("dark", "Dark"),
-    LIGHT("light", "Light");
+    AUTO("auto", "Auto"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
 
     fun resolveDark(systemIsDark: Boolean): Boolean = when (this) {
-        SYSTEM -> systemIsDark
+        AUTO -> systemIsDark
         DARK -> true
         LIGHT -> false
     }
 
     companion object {
-        fun fromId(id: String?): AppThemeMode =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SYSTEM
+        fun fromId(id: String?): AppThemeMode = when (id?.lowercase()) {
+            "system", "auto" -> AUTO
+            "light" -> LIGHT
+            "dark" -> DARK
+            else -> AUTO
+        }
     }
 }
 
@@ -43,7 +47,7 @@ data class PopupConfig(
 )
 
 data class GlassTuningConfig(
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val themeMode: AppThemeMode = AppThemeMode.AUTO,
     val materialPreset: GlassMaterialPreset = GlassMaterialPreset.REALISTIC,
     val enableRealTimeBlur: Boolean = true,
     val blurRadiusDp: Float = 28f,
@@ -182,7 +186,7 @@ class PopupSettingsRepository(context: Context) {
     fun loadGlassConfig(): GlassTuningConfig {
         val preset = GlassMaterialPreset.REALISTIC
         return GlassTuningConfig(
-            themeMode = AppThemeMode.fromId(prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.id)),
+            themeMode = AppThemeMode.fromId(prefs.getString(KEY_THEME_MODE, AppThemeMode.AUTO.id)),
             materialPreset = preset,
             enableRealTimeBlur = true,
             blurRadiusDp = 28f,

@@ -650,7 +650,15 @@ private fun dynamicBatteryGradient(percent: Int?, tokens: SpatialGlassTokens): L
     }
     return when {
         percent > 50 -> listOf(tokens.batteryGradStart, tokens.batteryGradEnd)
-        percent > 20 -> listOf(Color(0xFFF59E0B), Color(0xFFFACC15))
-        else -> listOf(tokens.coral, Color(0xFFFF7A88))
+        percent > 20 -> listOf(
+            Color(0xFFEA580C),
+            Color(0xFFF97316),
+            Color(0xFFEAB308)
+        )
+        else -> listOf(
+            Color(0xFFFF2400),
+            Color(0xFFFF1F4B),
+            Color(0xFFFF1F6E)
+        )
     }
 }

@@ -32,10 +32,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.res.painterResource
+import com.personal.budspro.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -59,6 +64,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -536,30 +542,95 @@ fun MainScreen() {
                             )
                         }
 
+                        val themeInteraction = remember { MutableInteractionSource() }
+                        val isThemePressed by themeInteraction.collectIsPressedAsState()
+                        val themePressScale by animateFloatAsState(
+                            targetValue = if (isThemePressed) MotionSpecs.PRESS_SCALE_DEFAULT else 1f,
+                            animationSpec = tween(220, easing = MotionSpecs.SpringBouncy),
+                            label = "theme_press_scale"
+                        )
+                        val themeInnerRotation by animateFloatAsState(
+                            targetValue = if (isThemePressed) 35f else 0f,
+                            animationSpec = tween(450, easing = MotionSpecs.SpringBouncy),
+                            label = "theme_inner_rotation"
+                        )
+                        val themeInnerScale by animateFloatAsState(
+                            targetValue = if (isThemePressed) 0.90f else 1f,
+                            animationSpec = tween(450, easing = MotionSpecs.SpringBouncy),
+                            label = "theme_inner_scale"
+                        )
+
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(38.dp)
+                                .graphicsLayer {
+                                    scaleX = themePressScale
+                                    scaleY = themePressScale
+                                }
                                 .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
-                                .spatialGlassClickable {
-                                    val nextMode = if (isDark) AppThemeMode.LIGHT else AppThemeMode.DARK
+                                .spatialGlassClickable(interactionSource = themeInteraction) {
+                                    val nextMode = when (glassTuning.themeMode) {
+                                        AppThemeMode.AUTO -> AppThemeMode.LIGHT
+                                        AppThemeMode.LIGHT -> AppThemeMode.DARK
+                                        AppThemeMode.DARK -> AppThemeMode.AUTO
+                                    }
                                     repo.updateThemeMode(nextMode)
                                     showAppToast(
                                         context = context,
                                         toastState = toastState,
                                         useGlassToast = glassTuning.useGlassToast,
-                                        message = if (nextMode == AppThemeMode.DARK) "Obsidian Slate" else "Glacial Pearl"
+                                        message = when (nextMode) {
+                                            AppThemeMode.AUTO -> "Auto Theme (System)"
+                                            AppThemeMode.LIGHT -> "Glacial Pearl"
+                                            AppThemeMode.DARK -> "Obsidian Slate"
+                                        }
                                     )
                                 }
                         ) {
-                            Icon(
-                                imageVector = if (isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                                contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
-                                tint = tokens.textPrimary,
-                                modifier = Modifier
+                            AnimatedContent(
+                                targetState = glassTuning.themeMode,
+                                transitionSpec = {
+                                    (fadeIn(initialAlpha = 0.35f, animationSpec = tween(450, easing = MotionSpecs.SpringBouncy)) +
+                                            scaleIn(initialScale = 0.72f, animationSpec = tween(450, easing = MotionSpecs.SpringBouncy)))
+                                        .togetherWith(fadeOut(animationSpec = tween(140)))
+                                },
+                                label = "theme_icon_transition"
+                            ) { mode ->
+                                val rotationAnim by animateFloatAsState(
+                                    targetValue = 0f,
+                                    animationSpec = tween(450, easing = MotionSpecs.SpringBouncy),
+                                    label = "icon_enter_rotation"
+                                )
+                                val iconMod = Modifier
                                     .size(18.dp)
-                                    .graphicsLayer { rotationZ = themeIconRotation }
-                            )
+                                    .graphicsLayer {
+                                        rotationZ = -28f * (1f - rotationAnim) + themeInnerRotation + 30f
+                                        scaleX = themeInnerScale
+                                        scaleY = themeInnerScale
+                                    }
+                                when (mode) {
+                                    AppThemeMode.AUTO -> Icon(
+//                                        painter = painterResource(R.drawable.ic_theme_auto),
+                                        imageVector=Icons.Rounded.BrightnessAuto,
+                                        contentDescription = "Theme: Auto (System)",
+                                        tint = tokens.textPrimary,
+                                        modifier = iconMod
+                                    )
+                                    AppThemeMode.LIGHT -> Icon(
+                                        imageVector = Icons.Rounded.LightMode,
+                                        contentDescription = "Theme: Light",
+                                        tint = tokens.textPrimary,
+                                        modifier = iconMod
+                                    )
+                                    AppThemeMode.DARK -> Icon(
+                                        imageVector = Icons.Rounded.DarkMode,
+                                        contentDescription = "Theme: Dark",
+                                        tint = tokens.textPrimary,
+                                        modifier = iconMod
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1213,9 +1284,9 @@ fun MainScreen() {
                                         val previewName = config.selectedDeviceName
                                             ?: activeDeviceTelemetry.deviceName.takeIf { activeDeviceTelemetry.isConnected }
                                             ?: "AirPods Pro"
-                                        val randLeft = (65..100).random()
-                                        val randRight = (65..100).random()
-                                        val randCase = (0..100).random()
+                                        val randLeft = (6..10).random() * 10
+                                        val randRight = randLeft
+                                        val randCase = (1..10).random() * 10
                                         val previewStatus = EarbudStatus(
                                             deviceName = previewName,
                                             unifiedBattery = (randLeft + randRight) / 2,
