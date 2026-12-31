@@ -165,7 +165,6 @@ fun MainScreen() {
 
     var showDevicePicker by remember { mutableStateOf(false) }
     var showPopupAppearanceDialog by remember { mutableStateOf(false) }
-    var showResetConfirmDialog by remember { mutableStateOf(false) }
     var pairedDevices by remember { mutableStateOf<List<PairedDeviceItem>>(emptyList()) }
 
     val connectedDevices by EarbudRfcommController.connectedDevices.collectAsState()
@@ -350,7 +349,6 @@ fun MainScreen() {
 
     val anyModalOpen = showDevicePicker ||
         showPopupAppearanceDialog ||
-        showResetConfirmDialog ||
         showFindBudsDialog ||
         modalHostState.isAnyOpen
 
@@ -1029,7 +1027,6 @@ fun MainScreen() {
     InAppGlassModalOverlay(
         visible = showPopupAppearanceDialog,
         tokens = tokens,
-        tucked = showResetConfirmDialog,
         onDismiss = { showPopupAppearanceDialog = false },
         cornerRadius = 32.dp,
         contentPadding = 20.dp
@@ -1140,9 +1137,7 @@ fun MainScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(58.dp)
-                                .clip(CircleShape)
-                                .background(tokens.glassRecessedWell)
-                                .border(1.dp, tokens.glassBorderOuter, CircleShape)
+                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
                                 .padding(5.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1187,8 +1182,8 @@ fun MainScreen() {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         coroutineScope.launch {
                                             previewPulseBorder = true
-                                            eyeAnim.animateTo(1.25f, tween(80))
-                                            eyeAnim.animateTo(1.0f, tween(100, easing = FastOutSlowInEasing))
+                                            eyeAnim.animateTo(0.0f, tween(190, easing = FastOutSlowInEasing))
+                                            eyeAnim.animateTo(1.0f, tween(200, easing = FastOutSlowInEasing))
                                             previewPulseBorder = false
                                         }
 
@@ -1218,12 +1213,15 @@ fun MainScreen() {
                                         val previewName = config.selectedDeviceName
                                             ?: activeDeviceTelemetry.deviceName.takeIf { activeDeviceTelemetry.isConnected }
                                             ?: "AirPods Pro"
+                                        val randLeft = (65..100).random()
+                                        val randRight = (65..100).random()
+                                        val randCase = (0..100).random()
                                         val previewStatus = EarbudStatus(
                                             deviceName = previewName,
-                                            unifiedBattery = 90,
-                                            leftBattery = 85,
-                                            rightBattery = 90,
-                                            caseBattery = 95,
+                                            unifiedBattery = (randLeft + randRight) / 2,
+                                            leftBattery = randLeft,
+                                            rightBattery = randRight,
+                                            caseBattery = randCase,
                                             isCharging = false,
                                             isConnected = true,
                                             isPreview = true,
@@ -1251,7 +1249,6 @@ fun MainScreen() {
                                         modifier = Modifier
                                             .size(18.dp)
                                             .graphicsLayer {
-                                                scaleX = eyeAnim.value
                                                 scaleY = eyeAnim.value
                                             }
                                     )
@@ -1307,10 +1304,23 @@ fun MainScreen() {
                                         coroutineScope.launch {
                                             resetRotation.animateTo(
                                                 targetValue = resetRotation.value - 360f,
-                                                animationSpec = tween(420, easing = FastOutSlowInEasing)
+                                                animationSpec = tween(
+                                                    durationMillis = if (tokens.reducedMotion) 1 else MotionSpecs.THEME_ICON_IN_MS,
+                                                    easing = MotionSpecs.SpringBouncy
+                                                )
                                             )
                                         }
-                                        showResetConfirmDialog = true
+                                        repo.resetDefaults()
+                                        config = repo.load()
+                                        widthPercent = config.widthPercent
+                                        heightDp = config.heightDp
+                                        cornerRadiusDp = config.cornerRadiusDp
+                                        showAppToast(
+                                            context = context,
+                                            toastState = toastState,
+                                            useGlassToast = glassTuning.useGlassToast,
+                                            message = "Popup settings reset to defaults"
+                                        )
                                     }
                             ) {
                                 Icon(
@@ -1353,90 +1363,6 @@ fun MainScreen() {
     // HOST NESTED FULL-SCREEN MODALS (e.g., T310 Connected Devices & Gesture Picker)
     modalHostState.slots.values.forEach { renderModal ->
         renderModal()
-    }
-
-    // IN-APP FROSTED GLASS MODAL: RESET POPUP CONFIG CONFIRMATION
-    InAppGlassModalOverlay(
-        visible = showResetConfirmDialog,
-        tokens = tokens,
-        onDismiss = { showResetConfirmDialog = false },
-        horizontalPadding = 28.dp,
-        cornerRadius = 28.dp,
-        contentPadding = 20.dp
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                text = "Reset Popup Settings?",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = tokens.textPrimary
-            )
-
-            Text(
-                text = "Are you sure you want to reset width, height, and corner radius to default values?",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.textSecondary
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.nestedBg)
-                        .border(1.dp, tokens.nestedBorder, RoundedCornerShape(16.dp))
-                        .spatialGlassClickable(onClick = { showResetConfirmDialog = false })
-                        .padding(vertical = 12.dp)
-                ) {
-                    Text(
-                        text = "Cancel",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                }
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .spatialGlassElevatedPill(
-                            tokens = tokens,
-                            shape = RoundedCornerShape(16.dp),
-                            cornerRadiusForSpecular = 16.dp
-                        )
-                        .spatialGlassClickable {
-                            repo.resetDefaults()
-                            config = repo.load()
-                            widthPercent = config.widthPercent
-                            heightDp = config.heightDp
-                            cornerRadiusDp = config.cornerRadiusDp
-                            showResetConfirmDialog = false
-                            showAppToast(
-                                context = context,
-                                toastState = toastState,
-                                useGlassToast = glassTuning.useGlassToast,
-                                message = "Popup settings reset to defaults"
-                            )
-                        }
-                        .padding(vertical = 12.dp)
-                ) {
-                    Text(
-                        text = "Reset",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.accentText
-                    )
-                }
-            }
-        }
     }
 
     // FLOATING GLASS TOAST PILL HOST (Always on top)

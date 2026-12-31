@@ -296,21 +296,21 @@ fun EarbudsPopupContent(
     }
 
     // Liquid Glass Specular Border:
-    // Dark mode: Ghost white (0xFFF8FAFC) on top-left (0.00f) and bottom-right (1.00f) corners; all other edges quietly dimmed.
+    // Dark mode: Vibrant pure white (Color.White) on top-left (0.00f) and bottom-right (1.00f) light corners; darker edges quietly dimmed.
     val borderAlpha = glassTuning.resolvedBorderAlpha(isDark)
-    val ghostWhite = Color(0xFFF8FAFC)
+    val pureWhite = Color.White
     val borderBrush = if (isDark) {
-        val ghostCornerAlpha = (0.75f * borderAlpha * 1.8f).coerceIn(0.40f, 0.98f)
-        val dimEdgeAlpha = (0.12f * borderAlpha).coerceIn(0.04f, 0.25f)
-        val dimMidAlpha = (0.22f * borderAlpha).coerceIn(0.06f, 0.40f)
+        val ghostCornerAlpha = (0.92f * borderAlpha * 1.8f).coerceIn(0.68f, 0.99f)
+        val dimEdgeAlpha = (0.10f * borderAlpha).coerceIn(0.03f, 0.20f)
+        val dimMidAlpha = (0.22f * borderAlpha).coerceIn(0.06f, 0.35f)
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to ghostWhite.copy(alpha = ghostCornerAlpha),
-                0.22f to ghostWhite.copy(alpha = dimEdgeAlpha),
-                0.40f to Color.Black.copy(alpha = dimMidAlpha),
-                0.60f to Color.Black.copy(alpha = dimMidAlpha),
-                0.78f to ghostWhite.copy(alpha = dimEdgeAlpha),
-                1.00f to ghostWhite.copy(alpha = ghostCornerAlpha)
+                0.00f to pureWhite.copy(alpha = ghostCornerAlpha),
+                0.20f to pureWhite.copy(alpha = dimEdgeAlpha),
+                0.38f to Color.Black.copy(alpha = dimMidAlpha),
+                0.62f to Color.Black.copy(alpha = dimMidAlpha),
+                0.80f to pureWhite.copy(alpha = dimEdgeAlpha),
+                1.00f to pureWhite.copy(alpha = ghostCornerAlpha)
             ),
             start = Offset.Zero,
             end = Offset.Infinite
@@ -598,6 +598,7 @@ fun EarbudsPopupContent(
                         contentAlignment = Alignment.Center
                     ) {
                         EarbudsPhotoStage(
+                            status = status,
                             isDark = isDark,
                             isLowBattery = hasLowBattery,
                             isCharging = status.isCharging,
@@ -747,6 +748,7 @@ fun EarbudsPopupContent(
                         contentAlignment = Alignment.Center
                     ) {
                         EarbudsPhotoStage(
+                            status = status,
                             isDark = isDark,
                             isLowBattery = hasLowBattery,
                             isCharging = status.isCharging,
@@ -840,6 +842,7 @@ fun EarbudsPopupContent(
 
 @Composable
 private fun EarbudsPhotoStage(
+    status: EarbudStatus,
     isDark: Boolean,
     isLowBattery: Boolean,
     isCharging: Boolean,
@@ -1295,26 +1298,35 @@ private fun EarbudsPhotoStage(
                 )
             }
 
-            // 5. Subtle live LED glow aligned to the case indicator dot
-            if (isCharging || isLowBattery) {
-                val ledColor = if (isLowBattery) Color(0xFFEF4444) else Color(0xFF34D399)
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val ledCenter = Offset(
-                        x = caseLeftPx + caseWidthPx * EarbudsArtworkMetrics.CASE_LED_X_FRAC,
-                        y = caseTopPx + caseHeightPx * EarbudsArtworkMetrics.CASE_LED_Y_FRAC
-                    )
-                    drawSoftEllipseShadow(
-                        center = ledCenter,
-                        radiusX = caseWidthPx * 0.042f,
-                        radiusY = caseWidthPx * 0.042f,
-                        color = ledColor.copy(alpha = 0.55f * ledPulse)
-                    )
-                    drawCircle(
-                        color = ledColor.copy(alpha = 0.90f * ledPulse),
-                        radius = caseWidthPx * 0.011f,
-                        center = ledCenter
-                    )
-                }
+            // 5. Subtle live LED glow aligned to the case indicator dot (Red <= 20, Yellow 21..50, Green > 50)
+            val ledBatteryPercent = status.caseBattery 
+                ?: status.unifiedBattery 
+                ?: status.leftBattery 
+                ?: status.rightBattery 
+                ?: 85
+
+            val ledColor = when {
+                ledBatteryPercent <= 20 -> Color(0xFFEF4444) // Red
+                ledBatteryPercent <= 50 -> Color(0xFFF59E0B) // Yellow / Amber
+                else -> Color(0xFF34D399) // Green (> 50) with blink/pulse
+            }
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val ledCenter = Offset(
+                    x = caseLeftPx + caseWidthPx * EarbudsArtworkMetrics.CASE_LED_X_FRAC + 1f, // Moved 1 pixel to right along X axis
+                    y = caseTopPx + caseHeightPx * EarbudsArtworkMetrics.CASE_LED_Y_FRAC
+                )
+                drawSoftEllipseShadow(
+                    center = ledCenter,
+                    radiusX = caseWidthPx * 0.042f,
+                    radiusY = caseWidthPx * 0.042f,
+                    color = ledColor.copy(alpha = 0.55f * ledPulse)
+                )
+                drawCircle(
+                    color = ledColor.copy(alpha = 0.90f * ledPulse),
+                    radius = caseWidthPx * 0.011f,
+                    center = ledCenter
+                )
             }
         }
     }

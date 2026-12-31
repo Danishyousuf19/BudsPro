@@ -45,6 +45,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,6 +96,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +107,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -486,6 +489,30 @@ class BackdropLayerState(
 
 val LocalAmbientBackdrop = compositionLocalOf<BackdropLayerState?> { null }
 val LocalStageBackdrop = compositionLocalOf<BackdropLayerState?> { null }
+
+data class ModalOrigin(
+    val centerOffset: Offset = Offset.Zero,
+    val sourceSize: IntSize = IntSize.Zero
+)
+
+val LocalModalOrigin = compositionLocalOf<androidx.compose.runtime.MutableState<ModalOrigin>> {
+    mutableStateOf(ModalOrigin())
+}
+
+fun Modifier.captureModalOrigin(
+    originState: androidx.compose.runtime.MutableState<ModalOrigin>? = null
+): Modifier = composed {
+    val state = originState ?: LocalModalOrigin.current
+    this.onGloballyPositioned { coords ->
+        if (coords.isAttached) {
+            val bounds = coords.boundsInWindow()
+            state.value = ModalOrigin(
+                centerOffset = bounds.center,
+                sourceSize = IntSize(bounds.width.toInt(), bounds.height.toInt())
+            )
+        }
+    }
+}
 
 /**
  * Allows nested screens/cards (like T310ExtendedControlsCard) to mount full-screen
@@ -1356,11 +1383,21 @@ fun InAppGlassModalOverlay(
 
     val density = LocalDensity.current
     val stageBackdrop = LocalStageBackdrop.current
+    val modalOrigin = LocalModalOrigin.current.value
 
-    Box(
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = Modifier.fillMaxSize()
     ) {
+        val screenWidthPx = with(density) { maxWidth.toPx() }
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+
+        val originCenterX = if (modalOrigin.centerOffset != Offset.Zero) modalOrigin.centerOffset.x else screenWidthPx * 0.5f
+        val originCenterY = if (modalOrigin.centerOffset != Offset.Zero) modalOrigin.centerOffset.y else screenHeightPx * 0.5f
+
+        val deltaX = (originCenterX - screenWidthPx * 0.5f).coerceIn(-screenWidthPx * 0.42f, screenWidthPx * 0.42f)
+        val deltaY = (originCenterY - screenHeightPx * 0.5f).coerceIn(-screenHeightPx * 0.42f, screenHeightPx * 0.42f)
+
         // Real GPU-blurred scrim showing the actual app screen behind the modal
         Box(
             modifier = Modifier
@@ -1381,9 +1418,7 @@ fun InAppGlassModalOverlay(
                 )
         )
 
-        // Centered Glass Modal Card — smooth spring enter (translateY 32dp -> 0, scale 0.86 -> 1)
-        val travelY = with(density) { (if (visible) 32.dp else 22.dp).toPx() }
-        val startScale = if (visible) 0.86f else 0.88f
+        val startScale = 0.28f
 
         Box(
             modifier = Modifier
@@ -1391,10 +1426,11 @@ fun InAppGlassModalOverlay(
                 .padding(horizontal = horizontalPadding, vertical = 24.dp)
                 .graphicsLayer {
                     val p = cardAnim.value
-                    val s = (startScale + (1f - startScale) * p) * tuckScale
-                    scaleX = s
-                    scaleY = s
-                    translationY = ((1f - p) * travelY) + with(density) { tuckTranslateY.dp.toPx() }
+                    val curScale = (startScale + (1f - startScale) * p) * tuckScale
+                    scaleX = curScale
+                    scaleY = curScale
+                    translationX = (1f - p) * deltaX
+                    translationY = ((1f - p) * deltaY) + with(density) { tuckTranslateY.dp.toPx() }
                     alpha = p.coerceIn(0f, 1f) * tuckAlpha
                 }
                 .clickable(

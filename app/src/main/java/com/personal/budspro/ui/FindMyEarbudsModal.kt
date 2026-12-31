@@ -432,7 +432,7 @@ private fun SlideToPlayControl(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxWidth(0.90f)
             .height(56.dp)
             .graphicsLayer {
                 alpha = if (enabled) 1f else 0.45f
