@@ -143,6 +143,7 @@ fun T310ExtendedControlsCard(
     var selectedEarbudTab by remember { mutableStateOf(SelectedEarbudTab.LEFT) }
     var activePickerTarget by remember { mutableStateOf<ActiveGesturePickerTarget?>(null) }
     var showConnectedDevicesModal by remember { mutableStateOf(false) }
+    var showDynamicAudioModal by remember { mutableStateOf(false) }
 
     LaunchedEffect(normalizedAddr, isConnected) {
         if (normalizedAddr.isNotBlank()) {
@@ -421,6 +422,18 @@ fun T310ExtendedControlsCard(
                                 }
                             }
                         }
+
+                        // Dynamic Audio 3-band tuning section (Harmonic 20-Bar Spectrum)
+                        DynamicAudioSection(
+                            enabled = extState.bassBoostFeatureEnabled,
+                            low = extState.dynamicAudioLow,
+                            med = extState.dynamicAudioMed,
+                            high = extState.dynamicAudioHigh,
+                            isWriteInFlight = extState.isDynamicAudioWriteInFlight,
+                            tokens = tokens,
+                            canModify = canModify,
+                            onOpenModal = { showDynamicAudioModal = true }
+                        )
                     }
                 }
             }
@@ -763,6 +776,74 @@ fun T310ExtendedControlsCard(
                             }
                         },
                         onDismiss = { showConnectedDevicesModal = false },
+                        onExitFinished = { modalHost.remove(key) }
+                    )
+                }
+            }
+        }
+        onDispose { }
+    }
+
+    // Dynamic Audio Tuning Modal (hosted in root full-screen layer for genuine GPU blur)
+    androidx.compose.runtime.DisposableEffect(
+        modalHost,
+        showDynamicAudioModal,
+        extState.bassBoostFeatureEnabled,
+        extState.dynamicAudioLow,
+        extState.dynamicAudioMed,
+        extState.dynamicAudioHigh,
+        extState.isDynamicAudioWriteInFlight,
+        canModify,
+        controlsInteractive,
+        tokens
+    ) {
+        val key = "t310_dynamic_audio"
+        if (modalHost != null) {
+            if (showDynamicAudioModal || key in modalHost.slots) {
+                modalHost.set(key = key, visible = showDynamicAudioModal) {
+                    DynamicAudioModal(
+                        visible = showDynamicAudioModal,
+                        enabled = extState.bassBoostFeatureEnabled,
+                        low = extState.dynamicAudioLow,
+                        med = extState.dynamicAudioMed,
+                        high = extState.dynamicAudioHigh,
+                        isWriteInFlight = extState.isDynamicAudioWriteInFlight,
+                        tokens = tokens,
+                        canModify = canModify,
+                        onToggleEnabled = { enabled ->
+                            if (controlsInteractive) {
+                                EarbudRfcommController.setDynamicAudioEnabled(
+                                    context,
+                                    normalizedAddr,
+                                    enabled
+                                )
+                            }
+                        },
+                        onBandChange = { band, level ->
+                            if (controlsInteractive) {
+                                EarbudRfcommController.setDynamicAudioBand(
+                                    context,
+                                    normalizedAddr,
+                                    band,
+                                    level
+                                )
+                            }
+                        },
+                        onReset = {
+                            if (controlsInteractive) {
+                                EarbudRfcommController.resetDynamicAudio(
+                                    context,
+                                    normalizedAddr
+                                )
+                            }
+                        },
+                        onDragStateChange = { isDragging ->
+                            EarbudRfcommController.setDynamicAudioDragState(
+                                normalizedAddr,
+                                isDragging
+                            )
+                        },
+                        onDismiss = { showDynamicAudioModal = false },
                         onExitFinished = { modalHost.remove(key) }
                     )
                 }

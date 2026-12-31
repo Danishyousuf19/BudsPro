@@ -242,6 +242,10 @@ data class BudsExtendedState(
     val windNoiseReductionEnabled: Boolean = false,
     val spatial3dAudioEnabled: Boolean = false,
     val bassBoostFeatureEnabled: Boolean = false,
+    val dynamicAudioLow: Int = 0,
+    val dynamicAudioMed: Int = 0,
+    val dynamicAudioHigh: Int = 0,
+    val isDynamicAudioWriteInFlight: Boolean = false,
     // Volume Enhancer (0x0407); retains existing field/pref name for backward compatibility
     val voiceEnhancerEnabled: Boolean = false,
     val dualConnectionEnabled: Boolean? = null,
@@ -2191,6 +2195,9 @@ object EarbudRfcommController {
             windNoiseReductionEnabled = sp.getBoolean("${prefix}wnr", false),
             spatial3dAudioEnabled = sp.getBoolean("${prefix}3d_audio", false),
             bassBoostFeatureEnabled = sp.getBoolean("${prefix}bass_boost_feat", false),
+            dynamicAudioLow = sp.getInt("${prefix}da_low", 0).coerceIn(-5, 5),
+            dynamicAudioMed = sp.getInt("${prefix}da_med", 0).coerceIn(-5, 5),
+            dynamicAudioHigh = sp.getInt("${prefix}da_high", 0).coerceIn(-5, 5),
             voiceEnhancerEnabled = sp.getBoolean("${prefix}voice_enhancer", false),
             dualConnectionEnabled = dualVal,
             eqPreset = eqId,
@@ -2507,7 +2514,180 @@ object EarbudRfcommController {
         if (key.isBlank()) return
         val cur = extendedStateFor(key)
         if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
-        sendExtendedFeaturePacket(context, key, FEATURE_BASS_BOOST, enabled, "Bass Boost")
+        sendExtendedFeaturePacket(context, key, FEATURE_BASS_BOOST, enabled, "Dynamic Audio")
+    }
+
+    private val dynamicAudioPendingLevels = ConcurrentHashMap<String, ConcurrentHashMap<Int, Int>>()
+    private val dynamicAudioDraggingState = ConcurrentHashMap<String, Boolean>()
+    private val dynamicAudioWorkerJobs = ConcurrentHashMap<String, Job>()
+
+    fun setDynamicAudioDragState(address: String, isDragging: Boolean) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        dynamicAudioDraggingState[key] = isDragging
+        if (!isDragging) {
+            val ctx = appContextRef
+            if (ctx != null && dynamicAudioPendingLevels[key]?.isEmpty() != false && dynamicAudioWorkerJobs[key]?.isActive != true) {
+                queryDynamicAudioBands(ctx, key)
+            }
+        }
+    }
+
+    fun setDynamicAudioEnabled(context: Context, address: String, enabled: Boolean) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+        if (!cur.isSynced || cur.isSyncing || cur.isUpdating) return
+        if (!enabled) {
+            dynamicAudioPendingLevels[key]?.clear()
+        }
+        sendExtendedFeaturePacket(context, key, FEATURE_BASS_BOOST, enabled, "Dynamic Audio")
+        if (enabled) {
+            queryDynamicAudioBands(context, key)
+        }
+    }
+
+    fun setDynamicAudioBand(context: Context, address: String, band: Int, level: Int) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val clampedBand = band.coerceIn(1, 3)
+        val clampedLevel = level.coerceIn(-5, 5)
+
+        // Update local visual state immediately for smooth rendering
+        updateExtendedState(context, key, persistNow = true) { st ->
+            when (clampedBand) {
+                1 -> st.copy(dynamicAudioLow = clampedLevel)
+                2 -> st.copy(dynamicAudioMed = clampedLevel)
+                3 -> st.copy(dynamicAudioHigh = clampedLevel)
+                else -> st
+            }
+        }
+
+        // Put into pending map for real-time streaming (latest value per band wins!)
+        val pendingMap = dynamicAudioPendingLevels.getOrPut(key) { ConcurrentHashMap() }
+        pendingMap[clampedBand] = clampedLevel
+
+        triggerDynamicAudioWriteWorker(context, key)
+    }
+
+    private fun triggerDynamicAudioWriteWorker(context: Context, key: String) {
+        val currentJob = dynamicAudioWorkerJobs[key]
+        if (currentJob != null && currentJob.isActive) {
+            return
+        }
+
+        dynamicAudioWorkerJobs[key] = scope.launch {
+            try {
+                updateExtendedState(context, key, persistNow = false) { it.copy(isDynamicAudioWriteInFlight = true) }
+                val pendingMap = dynamicAudioPendingLevels[key] ?: return@launch
+
+                while (coroutineContext.isActive) {
+                    val entry = pendingMap.entries.firstOrNull() ?: break
+                    val band = entry.key
+                    val targetLevel = entry.value
+                    pendingMap.remove(band, targetLevel)
+
+                    val seq = nextExtSeq()
+                    val seqInt = seq.toInt() and 0xFF
+
+                    // TX 0x041B (4 bytes): [0xFB, 0x05, level.toByte(), bandByte]
+                    val setFrame = byteArrayOf(
+                        0xAA.toByte(), 0x0B, 0x00, 0x00, 0x1B, 0x04, seq, 0x04, 0x00,
+                        0xFB.toByte(), 0x05, targetLevel.toByte(), band.toByte()
+                    )
+
+                    val pending = PendingCommandAck(
+                        key = key,
+                        cmdGroup = 0x1B,
+                        expectedAckCmdId = 0x84,
+                        expectedSeq = seqInt
+                    )
+                    registerPendingAck(pending)
+
+                    extMutex.withLock {
+                        writeExtendedPackets(
+                            context = context.applicationContext,
+                            address = key,
+                            packets = listOf(setFrame),
+                            stopWhen = { pending.deferred.isCompleted }
+                        )
+                    }
+
+                    withTimeoutOrNull(250L) { pending.deferred.await() }
+                }
+            } finally {
+                updateExtendedState(context, key, persistNow = false) { it.copy(isDynamicAudioWriteInFlight = false) }
+                val isDragging = dynamicAudioDraggingState[key] == true
+                val hasPending = dynamicAudioPendingLevels[key]?.isNotEmpty() == true
+                if (!isDragging && !hasPending) {
+                    queryDynamicAudioBands(context, key)
+                }
+            }
+        }
+    }
+
+    fun resetDynamicAudio(context: Context, address: String) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        val cur = extendedStateFor(key)
+
+        dynamicAudioPendingLevels[key]?.clear()
+
+        val lowVal = cur.dynamicAudioLow
+        val medVal = cur.dynamicAudioMed
+        val highVal = cur.dynamicAudioHigh
+
+        // Update local state immediately to 0
+        updateExtendedState(context, key, persistNow = true) { st ->
+            st.copy(dynamicAudioLow = 0, dynamicAudioMed = 0, dynamicAudioHigh = 0)
+        }
+
+        scope.launch {
+            extMutex.withLock {
+                val nonZeroBands = listOf(1 to lowVal, 2 to medVal, 3 to highVal).filter { it.second != 0 }
+                if (nonZeroBands.isEmpty()) return@withLock
+
+                val packets = ArrayList<ByteArray>()
+                for ((b, _) in nonZeroBands) {
+                    val seq = nextExtSeq()
+                    val setFrame = byteArrayOf(
+                        0xAA.toByte(), 0x0B, 0x00, 0x00, 0x1B, 0x04, seq, 0x04, 0x00,
+                        0xFB.toByte(), 0x05, 0x00, b.toByte()
+                    )
+                    packets.add(setFrame)
+                }
+
+                val qSeq = nextExtSeq()
+                val queryBandsFrame = byteArrayOf(
+                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x2C.toByte(), 0x01, qSeq, 0x00, 0x00
+                )
+                packets.add(queryBandsFrame)
+
+                writeExtendedPackets(
+                    context = context.applicationContext,
+                    address = key,
+                    packets = packets
+                )
+            }
+        }
+    }
+
+    fun queryDynamicAudioBands(context: Context, address: String) {
+        val key = normAddr(address)
+        if (key.isBlank()) return
+        scope.launch {
+            extMutex.withLock {
+                val qSeq = nextExtSeq()
+                val queryBandsFrame = byteArrayOf(
+                    0xAA.toByte(), 0x07, 0x00, 0x00, 0x2C.toByte(), 0x01, qSeq, 0x00, 0x00
+                )
+                writeExtendedPackets(
+                    context = context.applicationContext,
+                    address = key,
+                    packets = listOf(queryBandsFrame)
+                )
+            }
+        }
     }
 
     fun setDualConnection(context: Context, address: String, enabled: Boolean) {
@@ -3577,6 +3757,51 @@ object EarbudRfcommController {
                         notifyPendingReadback(key, cmdGroup, cmdId, seq)
                     }
                 }
+
+                cmdGroup == 0x1B && (cmdId == 0x84 || cmdId == 0x81) -> {
+                    notifyPendingReadback(key, cmdGroup, cmdId, seq)
+                }
+
+                cmdGroup == 0x2C && cmdId == 0x81 && frameEnd >= payloadStart + 14 -> {
+                    val status = data[payloadStart].toInt() and 0xFF
+                    val count = data[payloadStart + 1].toInt() and 0xFF
+                    if (status == 0x00 && count >= 3) {
+                        val isDragging = dynamicAudioDraggingState[key] == true
+                        val hasPending = dynamicAudioPendingLevels[key]?.isNotEmpty() == true
+                        val inFlight = synchronized(extStateLock) { extendedDeviceStates[key]?.isDynamicAudioWriteInFlight == true }
+
+                        if (!isDragging && !hasPending && !inFlight) {
+                            var lowVal = 0
+                            var medVal = 0
+                            var highVal = 0
+
+                            for (chunkIdx in 0 until 3) {
+                                val chunkStart = payloadStart + 2 + chunkIdx * 4
+                                if (chunkStart + 3 < frameEnd) {
+                                    // 3rd byte is signed Kotlin level (-5..+5); do NOT mask & 0xFF
+                                    val level = data[chunkStart + 2].toInt().coerceIn(-5, 5)
+                                    // 4th byte is band ID (0x01=Low, 0x02=Med, 0x03=High)
+                                    val band = data[chunkStart + 3].toInt() and 0xFF
+                                    when (band) {
+                                        1 -> lowVal = level
+                                        2 -> medVal = level
+                                        3 -> highVal = level
+                                    }
+                                }
+                            }
+
+                            shouldPersist = true
+                            ops.add { st ->
+                                st.copy(
+                                    dynamicAudioLow = lowVal,
+                                    dynamicAudioMed = medVal,
+                                    dynamicAudioHigh = highVal
+                                )
+                            }
+                        }
+                        notifyPendingReadback(key, cmdGroup, cmdId, seq)
+                    }
+                }
             }
 
             i = frameEnd
@@ -3743,6 +3968,9 @@ object EarbudRfcommController {
             putBoolean("${prefix}wnr", st.windNoiseReductionEnabled)
             putBoolean("${prefix}3d_audio", st.spatial3dAudioEnabled)
             putBoolean("${prefix}bass_boost_feat", st.bassBoostFeatureEnabled)
+            putInt("${prefix}da_low", st.dynamicAudioLow)
+            putInt("${prefix}da_med", st.dynamicAudioMed)
+            putInt("${prefix}da_high", st.dynamicAudioHigh)
             putBoolean("${prefix}voice_enhancer", st.voiceEnhancerEnabled)
             putInt(
                 "${prefix}dual_conn",
