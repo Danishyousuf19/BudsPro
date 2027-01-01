@@ -466,7 +466,9 @@ fun MainScreen() {
 
                         Box(
                             modifier = Modifier
-                                .spatialGlassCard(tokens = tokens, cornerRadius = 999.dp)
+                                .clip(CircleShape)
+                                .background(tokens.glassRecessedWell)
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Row(
@@ -478,7 +480,7 @@ fun MainScreen() {
                                         .size(6.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (allGranted) tokens.accentEmeraldHighlight
+                                            if (allGranted) tokens.toastText
                                             else tokens.warningAmber
                                         )
                                 )
